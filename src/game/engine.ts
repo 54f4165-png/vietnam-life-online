@@ -2122,11 +2122,11 @@ export class VietnamLifeEngine {
     v.wheels.forEach((w) => (w.rotation.x += v.speed * dt * 2.8));
 
     // Sync player position on vehicle seat
-    const sx = v.x + Math.sin(v.yaw) * v.seatOffset.z + Math.cos(v.yaw) * v.seatOffset.x;
-    const sz = v.z + Math.cos(v.yaw) * v.seatOffset.z - Math.sin(v.yaw) * v.seatOffset.x;
-    this.playerX = sx;
-    this.playerZ = sz;
-    this.playerY = v.y + v.seatOffset.y;
+    // Rotate the seat with the vehicle, including its lean in a turn.
+    const seatWorld = v.seatOffset.clone().applyQuaternion(v.group.quaternion).add(v.group.position);
+    this.playerX = seatWorld.x;
+    this.playerZ = seatWorld.z;
+    this.playerY = seatWorld.y;
     this.playerYaw = v.yaw;
     this.currentSpeed = Math.abs(v.speed);
 
@@ -2141,6 +2141,7 @@ export class VietnamLifeEngine {
         isGrounded: true,
         verticalVel: 0,
         pose: v.type === 'bicycle' ? 'ride_bike' : 'ride_moto',
+        riderLean: v.group.rotation.z,
       });
     }
 
