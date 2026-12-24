@@ -1,0 +1,42 @@
+{
+  "version": "0.4.4-vietnam-realistic-city",
+  "updatedAt": "2026-12-24T10:15:00.000Z",
+  "assets": [],
+  "recommendedSources": [
+    {
+      "name": "Poly Haven (CC0 1.0)",
+      "category": "HDRI, Textures PBR, Đồ đô thị",
+      "url": "https://polyhaven.com/models",
+      "license": "CC0 1.0 (Miễn phí thương mại)",
+      "note": "Đã tích hợp sẵn 28 tài nguyên CC0 thật trong game (~60.5 MB)."
+    },
+    {
+      "name": "ambientCG (CC0 1.0)",
+      "category": "Nhựa đường, Vỉa hè, Gạch, Bê tông",
+      "url": "https://ambientcg.com/list?type=Material",
+      "license": "CC0 1.0 (Miễn phí thương mại)",
+      "note": "Tải JPG 1K-2K và upload vào textures hoặc qua Quản lý Tài nguyên."
+    },
+    {
+      "name": "Sketchfab — Vietnamese Tube House",
+      "category": "buildings",
+      "url": "https://sketchfab.com/search?q=vietnamese+tube+house&type=models&features=downloadable",
+      "license": "Kiểm tra giấy phép từng model (CC BY 4.0 / thương mại)",
+      "note": "Tải dạng GLB/GLTF dưới 100 MB rồi upload qua CITY ASSET STUDIO."
+    },
+    {
+      "name": "Sketchfab — Shop & Street Props",
+      "category": "shops",
+      "url": "https://sketchfab.com/search?q=vietnam+shop+street+food&type=models&features=downloadable",
+      "license": "Kiểm tra giấy phép từng model (CC BY 4.0)",
+      "note": "Dùng cho quán cà phê, tiệm phở, xe bánh mì, bảng hiệu."
+    },
+    {
+      "name": "Sketchfab — Scooters & City Vehicles",
+      "category": "vehicles",
+      "url": "https://sketchfab.com/tags/motorbikes",
+      "license": "Kiểm tra giấy phép từng model (CC BY 4.0)",
+      "note": "Tránh model có thương hiệu độc quyền."
+    }
+  ]
+}

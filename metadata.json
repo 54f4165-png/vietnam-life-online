@@ -1,0 +1,6 @@
+{
+  "name": "VIETNAM LIFE ONLINE",
+  "description": "Khám phá khu phố Việt Nam 3D bán chân thực với nhà phố, siêu thị, quán cà phê, công viên, hiệu ứng ngày đêm và tương tác mua sắm.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
