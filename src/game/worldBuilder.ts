@@ -21,17 +21,43 @@ export interface CollectibleRuntime {
   respawnTimer: number;
 }
 
+export type NpcActivity = 'walk' | 'idle' | 'talk' | 'shop' | 'wave' | 'phone';
+
 export interface StrollingNpc {
   id: string;
   rig: CharacterRig;
-  waypoints: Array<{ x: number; z: number }>;
+  gender: 'male' | 'female';
+  waypoints: Array<{ x: number; z: number; activity?: NpcActivity }>;
   targetIdx: number;
   speed: number;
   waitTimer: number;
+  activity: NpcActivity;
   x: number;
   z: number;
   yaw: number;
+  avoidOffset: number;
+  mixerAccumDt: number;
+  lastLod: 'near' | 'mid' | 'far';
+  talkZone?: InteractableZone;
   dialogue: NpcDialogue;
+}
+
+export interface AmbientPedestrian {
+  id: string;
+  rig: CharacterRig;
+  gender: 'male' | 'female';
+  xMin: number;
+  xMax: number;
+  baseZ: number;
+  x: number;
+  z: number;
+  yaw: number;
+  dir: 1 | -1;
+  speed: number;
+  waitTimer: number;
+  activity: NpcActivity;
+  mixerAccumDt: number;
+  lastLod: 'near' | 'mid' | 'far';
 }
 
 export interface SwingDoor {
@@ -59,6 +85,7 @@ export interface BuiltWorld {
   collectibles: CollectibleRuntime[];
   vehicles: DrivableVehicle[];
   npcs: StrollingNpc[];
+  ambientPedestrians: AmbientPedestrian[];
   shopkeepers: CharacterRig[];
   doors: SwingDoor[];
   dialogues: Record<string, NpcDialogue>;
@@ -67,10 +94,25 @@ export interface BuiltWorld {
   toggleDoor: (doorId: string) => boolean;
   setDoorState: (doorId: string, isOpen: boolean) => void;
   setWeatherWetness: (wetness: number) => void;
-  updateDynamic: (dt: number, elapsed: number, nightFactor: number) => void;
+  updateDynamic: (
+    dt: number,
+    elapsed: number,
+    nightFactor: number,
+    playerX?: number,
+    playerZ?: number,
+    frustum?: THREE.Frustum
+  ) => void;
   getZoneAt: (x: number, z: number) => { name: string; isInside: boolean };
   getGroundHeightAt: (x: number, z: number) => number;
 }
+
+const _npcCullSphere = new THREE.Sphere(new THREE.Vector3(), 1.6);
+const lerpAngleShort = (from: number, to: number, alpha: number): number => {
+  let diff = to - from;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return from + diff * alpha;
+};
 
 const SIDEWALK_Y = 0.16;
 
@@ -2296,24 +2338,38 @@ export function buildVietnameseNeighborhood(
 
     const dialogue: NpcDialogue = { npcId: def.id, name: def.name, role: def.role, lines: def.lines };
     dialogues[def.id] = dialogue;
-    npcs.push({ id: def.id, rig, waypoints: def.waypoints, targetIdx: 1, speed: def.speed, waitTimer: 0, x: start.x, z: start.z, yaw: 0, dialogue });
-    interactions.push({ id: `talk-${def.id}`, kind: 'npc', npcId: def.id, label: `NPC · ${def.name}`, actionLabel: `Trò chuyện với ${def.name}`, keyHint: 'E', x: start.x, y: SIDEWALK_Y + 1.5, z: start.z, radius: 2.3 });
+    const talkZone: InteractableZone = { id: `talk-${def.id}`, kind: 'npc', npcId: def.id, label: `NPC · ${def.name}`, actionLabel: `Trò chuyện với ${def.name}`, keyHint: 'E', x: start.x, y: SIDEWALK_Y + 1.5, z: start.z, radius: 2.3 };
+    interactions.push(talkZone);
+    npcs.push({
+      id: def.id,
+      rig,
+      gender: def.gender,
+      waypoints: def.waypoints.map((w, i) => ({
+        ...w,
+        activity: i === 0 ? (def.id === 'npc-minh-thu' ? 'shop' : 'talk') : (def.id === 'npc-hoang-nam' ? 'phone' : 'idle'),
+      })),
+      targetIdx: 1,
+      speed: def.speed,
+      waitTimer: 0,
+      activity: 'walk',
+      x: start.x,
+      z: start.z,
+      yaw: 0,
+      avoidOffset: 0,
+      mixerAccumDt: 0,
+      lastLod: 'near',
+      talkZone,
+      dialogue,
+    });
   });
 
-  // Ambient sidewalk pedestrians patrolling Phố Lê Lợi (clearly NPCs, not fake players)
-  const ambientPedestrians: Array<{
-    rig: CharacterRig;
-    xMin: number;
-    xMax: number;
-    z: number;
-    x: number;
-    dir: 1 | -1;
-    speed: number;
-  }> = [];
+  // Ambient sidewalk pedestrians patrolling Phố Lê Lợi (clearly NPCs, diverse genders & outfits)
+  const ambientPedestrians: AmbientPedestrian[] = [];
   [
-    { gender: 'male' as const, hair: 'short' as const, shirt: '#334155', pants: '#1e293b', z: 6.9, xMin: 7.5, xMax: 27, startX: 11, dir: 1 as const, speed: 1.32 },
-    { gender: 'female' as const, hair: 'ponytail' as const, shirt: '#0d9488', pants: '#334155', z: -6.9, xMin: 7.5, xMax: 29, startX: 22, dir: -1 as const, speed: 1.26 },
-    { gender: 'male' as const, hair: 'parted' as const, shirt: '#9f1239', pants: '#111827', z: 7.1, xMin: -28, xMax: -10, startX: -20, dir: 1 as const, speed: 1.18 },
+    { id: 'ped-1', gender: 'male' as const, hair: 'short' as const, shirt: '#334155', pants: '#1e293b', z: 6.9, xMin: 7.5, xMax: 27, startX: 11, dir: 1 as const, speed: 1.32 },
+    { id: 'ped-2', gender: 'female' as const, hair: 'ponytail' as const, shirt: '#0d9488', pants: '#334155', z: -6.9, xMin: 7.5, xMax: 29, startX: 22, dir: -1 as const, speed: 1.26 },
+    { id: 'ped-3', gender: 'male' as const, hair: 'parted' as const, shirt: '#9f1239', pants: '#111827', z: 7.1, xMin: -28, xMax: -10, startX: -20, dir: 1 as const, speed: 1.18 },
+    { id: 'ped-4', gender: 'female' as const, hair: 'bun' as const, shirt: '#4f46e5', pants: '#1f2937', z: -7.1, xMin: 10, xMax: 28, startX: 15, dir: 1 as const, speed: 1.22 },
   ].forEach((p, idx) => {
     const rig = createCharacterRig(
       {
@@ -2324,8 +2380,8 @@ export function buildVietnameseNeighborhood(
         shirtColor: p.shirt,
         pantsColor: p.pants,
         shoeColor: '#e2e8f0',
-        hairColor: '#1c1917',
-        skinColor: idx === 1 ? '#ecc5a5' : '#e2b591',
+        hairColor: idx === 3 ? '#29201c' : '#1c1917',
+        skinColor: idx % 2 === 1 ? '#ecc5a5' : '#e2b591',
       },
       textures.contactShadow,
       !isSoftwareGl,
@@ -2334,13 +2390,21 @@ export function buildVietnameseNeighborhood(
     rig.root.position.set(p.startX, SIDEWALK_Y, p.z);
     scene.add(rig.root);
     ambientPedestrians.push({
+      id: p.id,
       rig,
+      gender: p.gender,
       xMin: p.xMin,
       xMax: p.xMax,
-      z: p.z,
+      baseZ: p.z,
       x: p.startX,
+      z: p.z,
+      yaw: p.dir === 1 ? Math.PI / 2 : -Math.PI / 2,
       dir: p.dir,
       speed: p.speed,
+      waitTimer: 0,
+      activity: 'walk',
+      mixerAccumDt: 0,
+      lastLod: 'near',
     });
   });
 
@@ -2430,7 +2494,14 @@ export function buildVietnameseNeighborhood(
     });
   };
 
-  const updateDynamic = (dt: number, elapsed: number, nightFactor: number) => {
+  const updateDynamic = (
+    dt: number,
+    elapsed: number,
+    nightFactor: number,
+    playerX = 0,
+    playerZ = 0,
+    frustum?: THREE.Frustum
+  ) => {
     // 0. Gentle wind sway on tree canopies & palm crowns
     for (const sc of swayingCanopies) {
       sc.obj.rotation.z = Math.sin(elapsed * 1.45 + sc.phase) * sc.amp;
@@ -2511,52 +2582,176 @@ export function buildVietnameseNeighborhood(
       v.wheels.forEach((w) => (w.rotation.x += v.speed * dt * 2.5));
     }
 
-    // 7. Strolling NPCs & syncing their talk interaction coordinates
+    // 7. Realistic Strolling NPCs: activities, player avoidance, smooth turn, frustum & LOD animation throttling
+    const turnAlpha = 1 - Math.exp(-8.5 * dt);
+    const shouldAnimateAtDist = (distSq: number, isInView: boolean, accumDt: number): { run: boolean; lod: 'near' | 'mid' | 'far' } => {
+      if (!isInView || distSq > 42 * 42) {
+        return { run: accumDt >= 0.14, lod: 'far' };
+      }
+      if (distSq > 22 * 22) {
+        return { run: accumDt >= 0.05, lod: 'mid' };
+      }
+      return { run: true, lod: 'near' };
+    };
+
     for (const npc of npcs) {
-      if (npc.waitTimer > 0) {
+      const pDx = npc.x - playerX;
+      const pDz = npc.z - playerZ;
+      const playerDistSq = pDx * pDx + pDz * pDz;
+      const groundY = getGroundHeightAt(npc.x, npc.z);
+
+      let moveSpeed = 0;
+      let forcedAct: NpcActivity | null = null;
+
+      if (playerDistSq < 1.35 * 1.35) {
+        // Politely pause and face nearby player
+        const faceYaw = Math.atan2(playerX - npc.x, playerZ - npc.z);
+        npc.yaw = lerpAngleShort(npc.yaw, faceYaw, turnAlpha);
+        forcedAct = npc.waitTimer > 0 && npc.activity === 'shop' ? 'shop' : 'wave';
+      } else if (npc.waitTimer > 0) {
         npc.waitTimer -= dt;
-        npc.rig.animate({ dt, time: elapsed, speed: 0, maxSpeed: 2, isGrounded: true, verticalVel: 0 });
+        forcedAct = npc.activity;
       } else {
         const target = npc.waypoints[npc.targetIdx];
         const dx = target.x - npc.x;
         const dz = target.z - npc.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < 0.35) {
+        if (dist < 0.38) {
+          npc.activity = target.activity ?? 'idle';
           npc.targetIdx = (npc.targetIdx + 1) % npc.waypoints.length;
-          npc.waitTimer = 1.6;
+          npc.waitTimer = npc.activity === 'shop' ? 4.2 : npc.activity === 'talk' || npc.activity === 'phone' ? 3.2 : 2.0;
+          forcedAct = npc.activity;
         } else {
-          npc.x += (dx / dist) * npc.speed * dt;
-          npc.z += (dz / dist) * npc.speed * dt;
-          npc.yaw = Math.atan2(dx, dz);
-          npc.rig.root.position.set(npc.x, getGroundHeightAt(npc.x, npc.z), npc.z);
-          npc.rig.root.rotation.y = npc.yaw;
-          npc.rig.animate({ dt, time: elapsed, speed: npc.speed, maxSpeed: 3.0, isGrounded: true, verticalVel: 0 });
+          let dirX = dx / dist;
+          let dirZ = dz / dist;
+          // Gentle lateral steering to avoid walking through the player
+          if (playerDistSq < 2.2 * 2.2 && playerDistSq > 0.01) {
+            const pDist = Math.sqrt(playerDistSq);
+            const push = (2.2 - pDist) / 2.2;
+            dirX += (pDx / pDist) * push * 0.75;
+            dirZ += (pDz / pDist) * push * 0.75;
+            const nLen = Math.hypot(dirX, dirZ) || 1;
+            dirX /= nLen;
+            dirZ /= nLen;
+          }
+          npc.x += dirX * npc.speed * dt;
+          npc.z += dirZ * npc.speed * dt;
+          npc.yaw = lerpAngleShort(npc.yaw, Math.atan2(dirX, dirZ), turnAlpha);
+          moveSpeed = npc.speed;
+          npc.activity = 'walk';
         }
       }
-      const talkZone = interactions.find((i) => i.id === `talk-${npc.id}`);
-      if (talkZone) {
-        talkZone.x = npc.x;
-        talkZone.z = npc.z;
+
+      npc.rig.root.position.set(npc.x, groundY, npc.z);
+      npc.rig.root.rotation.y = npc.yaw;
+      if (npc.talkZone) {
+        npc.talkZone.x = npc.x;
+        npc.talkZone.z = npc.z;
+      }
+
+      _npcCullSphere.center.set(npc.x, groundY + 0.95, npc.z);
+      const inView = !frustum || frustum.intersectsSphere(_npcCullSphere);
+      npc.mixerAccumDt += dt;
+      const stepCheck = shouldAnimateAtDist(playerDistSq, inView, npc.mixerAccumDt);
+      if (stepCheck.lod !== npc.lastLod) {
+        npc.lastLod = stepCheck.lod;
+        npc.rig.setLod(stepCheck.lod);
+      }
+      if (stepCheck.run) {
+        const useDt = Math.min(npc.mixerAccumDt, 0.2);
+        npc.mixerAccumDt = 0;
+        const mappedAnim =
+          forcedAct === 'talk'
+            ? 'talk'
+            : forcedAct === 'wave'
+              ? 'wave'
+              : forcedAct === 'phone'
+                ? 'phone'
+                : forcedAct === 'shop'
+                  ? 'idle'
+                  : null;
+        npc.rig.animate({
+          dt: useDt,
+          time: elapsed,
+          speed: moveSpeed,
+          maxSpeed: 3.0,
+          isGrounded: true,
+          verticalVel: 0,
+          forcedAnimState: moveSpeed > 0.1 ? null : mappedAnim,
+        });
       }
     }
 
     for (const sk of shopkeepers) {
-      sk.animate({ dt, time: elapsed, speed: 0, maxSpeed: 3, isGrounded: true, verticalVel: 0 });
+      const skPos = sk.root.position;
+      const dSq = (skPos.x - playerX) * (skPos.x - playerX) + (skPos.z - playerZ) * (skPos.z - playerZ);
+      _npcCullSphere.center.set(skPos.x, skPos.y + 0.95, skPos.z);
+      const inView = !frustum || frustum.intersectsSphere(_npcCullSphere);
+      if (inView && dSq < 34 * 34) {
+        sk.animate({ dt, time: elapsed, speed: 0, maxSpeed: 3, isGrounded: true, verticalVel: 0 });
+      }
     }
 
-    // Ambient sidewalk pedestrians walking smoothly along Phố Lê Lợi
+    // Ambient sidewalk pedestrians: smooth turns, brief stops, player avoidance, frustum/LOD throttling
     for (const ped of ambientPedestrians) {
-      ped.x += ped.dir * ped.speed * dt;
-      if (ped.x >= ped.xMax) {
-        ped.x = ped.xMax;
-        ped.dir = -1;
-      } else if (ped.x <= ped.xMin) {
-        ped.x = ped.xMin;
-        ped.dir = 1;
+      const pDx = ped.x - playerX;
+      const pDz = ped.z - playerZ;
+      const playerDistSq = pDx * pDx + pDz * pDz;
+      let moveSpeed = 0;
+
+      if (ped.waitTimer > 0) {
+        ped.waitTimer -= dt;
+      } else {
+        let targetZ = ped.baseZ;
+        if (playerDistSq < 1.9 * 1.9) {
+          targetZ = ped.baseZ + (pDz >= 0 ? -0.55 : 0.55);
+        }
+        ped.z = THREE.MathUtils.lerp(ped.z, targetZ, 1 - Math.exp(-4.5 * dt));
+
+        if (playerDistSq > 0.95 * 0.95) {
+          ped.x += ped.dir * ped.speed * dt;
+          moveSpeed = ped.speed;
+          ped.activity = 'walk';
+          if (ped.x >= ped.xMax) {
+            ped.x = ped.xMax;
+            ped.dir = -1;
+            ped.waitTimer = 1.8;
+            ped.activity = Math.sin(elapsed + ped.x) > 0 ? 'phone' : 'idle';
+          } else if (ped.x <= ped.xMin) {
+            ped.x = ped.xMin;
+            ped.dir = 1;
+            ped.waitTimer = 1.5;
+            ped.activity = 'idle';
+          }
+        }
+        const targetYaw = ped.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+        ped.yaw = lerpAngleShort(ped.yaw, targetYaw, turnAlpha);
       }
+
       ped.rig.root.position.set(ped.x, SIDEWALK_Y, ped.z);
-      ped.rig.root.rotation.y = ped.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
-      ped.rig.animate({ dt, time: elapsed, speed: ped.speed, maxSpeed: 3.0, isGrounded: true, verticalVel: 0 });
+      ped.rig.root.rotation.y = ped.yaw;
+
+      _npcCullSphere.center.set(ped.x, SIDEWALK_Y + 0.95, ped.z);
+      const inView = !frustum || frustum.intersectsSphere(_npcCullSphere);
+      ped.mixerAccumDt += dt;
+      const stepCheck = shouldAnimateAtDist(playerDistSq, inView, ped.mixerAccumDt);
+      if (stepCheck.lod !== ped.lastLod) {
+        ped.lastLod = stepCheck.lod;
+        ped.rig.setLod(stepCheck.lod);
+      }
+      if (stepCheck.run) {
+        const useDt = Math.min(ped.mixerAccumDt, 0.2);
+        ped.mixerAccumDt = 0;
+        ped.rig.animate({
+          dt: useDt,
+          time: elapsed,
+          speed: moveSpeed,
+          maxSpeed: 3.0,
+          isGrounded: true,
+          verticalVel: 0,
+          forcedAnimState: moveSpeed > 0.1 ? null : ped.activity === 'phone' ? 'phone' : null,
+        });
+      }
     }
 
     for (const col of collectibles) {
@@ -2580,6 +2775,7 @@ export function buildVietnameseNeighborhood(
     collectibles,
     vehicles,
     npcs,
+    ambientPedestrians,
     shopkeepers,
     doors,
     dialogues,

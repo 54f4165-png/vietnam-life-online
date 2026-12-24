@@ -1,0 +1,65 @@
+{
+  "version": "0.4.4.1",
+  "note": "Backup inventory & SHA-256 checksums for runtime-uploaded Mixamo FBX assets excluded by GitHub sync.",
+  "mixamoFiles": [
+    {
+      "name": "REMY Character",
+      "path": "public/assets/mixamo/characters/Character.fbx",
+      "url": "/assets/mixamo/characters/Character.fbx",
+      "sizeBytes": 28338736,
+      "sizeMB": 27.03,
+      "format": "Kaydara FBX Binary",
+      "sha256": "8abf73ca6b3447076723726bdbc2c44a3d3dc91903e2a976feca2dd5ebecf199"
+    },
+    {
+      "name": "Idle Animation",
+      "path": "public/assets/mixamo/animations/Idle.fbx",
+      "url": "/assets/mixamo/animations/Idle.fbx",
+      "sizeBytes": 995456,
+      "sizeMB": 0.95,
+      "format": "Kaydara FBX Binary",
+      "sha256": "5b22e3b4607a5dcfa952eea6b8818dc35939de2e01e45fb0c835aea47dc49cf0"
+    },
+    {
+      "name": "Walking Animation",
+      "path": "public/assets/mixamo/animations/Walking.fbx",
+      "url": "/assets/mixamo/animations/Walking.fbx",
+      "sizeBytes": 392480,
+      "sizeMB": 0.37,
+      "format": "Kaydara FBX Binary",
+      "sha256": "46b3ee827abcb933cfa80592e8495102d1b580019ac8315c56fcd1a1bbad8094"
+    },
+    {
+      "name": "Running Animation",
+      "path": "public/assets/mixamo/animations/Running.fbx",
+      "url": "/assets/mixamo/animations/Running.fbx",
+      "sizeBytes": 955136,
+      "sizeMB": 0.91,
+      "format": "Kaydara FBX Binary",
+      "sha256": "a97abadf104e2d4dad22664174233587fa15dabd9d8109bfa7e509b7642fb9b5"
+    },
+    {
+      "name": "Mixamo Manifest",
+      "path": "public/assets/mixamo/config/manifest.json",
+      "url": "/assets/mixamo/config/manifest.json",
+      "sizeBytes": 9751,
+      "sizeMB": 0.01,
+      "format": "JSON",
+      "sha256": "d192d35a46ebbcd6c327745a3ceaa9a98a6b0f13a90765eaadb777c5c2d89d1c"
+    }
+  ],
+  "cityManifest": {
+    "path": "public/assets/city/config/manifest.json",
+    "sizeBytes": 1775,
+    "sha256": "fff3394369a37d1fb5a375a5c3fa13082382e9c00aff64d6bc274dc38ce0afc6"
+  },
+  "verifiedStaticAssets": {
+    "models": { "files": 74, "gltfCount": 13, "bytes": 29636375, "sizeMB": 28.26, "missingUris": 0 },
+    "textures": { "files": 48, "pbrSets": 12, "bytes": 28823598, "sizeMB": 27.49 },
+    "hdri": { "files": 3, "bytes": 4548273, "sizeMB": 4.34 },
+    "totalPublicWithFbxBytes": 93718673,
+    "totalPublicWithFbxMB": 89.38,
+    "totalPublicWithoutFbxBytes": 63036865,
+    "totalPublicWithoutFbxMB": 60.12
+  }
+}

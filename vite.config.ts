@@ -1,10 +1,15 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vite';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
 export default defineConfig(() => {
+  const disableHmr = process.env.DISABLE_HMR === 'true';
+
   return {
     plugins: [
       react(),
@@ -42,9 +47,31 @@ export default defineConfig(() => {
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      hmr: !disableHmr,
+      // On local Windows/macOS/Linux dev, exclude large binary 3D assets from chokidar
+      // to prevent EBUSY file-locking errors on .fbx/.glb uploads and save CPU/RAM.
+      watch: disableHmr
+        ? null
+        : {
+            ignored: [
+              '**/public/assets/mixamo/**',
+              '**/public/assets/city/**',
+              '**/public/assets/models/**',
+              '**/public/assets/textures/**',
+              '**/public/assets/hdri/**',
+              '**/backups/**',
+              '**/*.fbx',
+              '**/*.glb',
+              '**/*.gltf',
+              '**/*.bin',
+              '**/*.hdr',
+              '**/*.tmp',
+            ],
+            awaitWriteFinish: {
+              stabilityThreshold: 250,
+              pollInterval: 100,
+            },
+          },
     },
   };
 });

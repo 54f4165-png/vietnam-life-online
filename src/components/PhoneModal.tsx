@@ -487,10 +487,10 @@ export function PhoneModal({
                 </p>
               </div>
               <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#111922] p-3.5 text-[11px] text-slate-400">
-                <p className="font-semibold text-slate-200">VIETNAM LIFE ONLINE V0.4.4.1 – RATE LIMIT HOTFIX:</p>
-                <p>· Hàng đợi tải tài nguyên tối đa 4 luồng đồng thời + cache chống trùng lặp</p>
-                <p>· Tự động backoff &amp; tôn trọng Retry-After khi gặp HTTP 429</p>
-                <p>· Bật Cache-Control 1h cho texture/model/HDRI; bảo toàn REMY &amp; V0.4.4</p>
+                <p className="font-semibold text-slate-200">VIETNAM LIFE ONLINE V0.4.5 – REALISTIC NPC &amp; CHARACTER ENGINE:</p>
+                <p>· Character Engine: crossfade mượt, đồng bộ bước chân, camera TPS êm</p>
+                <p>· NPC Engine: nam/nữ Mixamo tách biệt, sinh hoạt vỉa hè &amp; tránh va chạm</p>
+                <p>· Tối ưu hiệu năng: cache clip, frustum culling, throttle NPC xa</p>
               </div>
             </div>
           )}

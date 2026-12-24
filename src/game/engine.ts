@@ -187,6 +187,24 @@ const _skyHorizon = new THREE.Color();
 const _fogColor = new THREE.Color();
 const _hemiSky = new THREE.Color();
 const _hemiGround = new THREE.Color();
+// Pre-allocated color & frustum helpers (zero per-frame GC allocations)
+const _skyTopNight = new THREE.Color('#0c1728');
+const _skyHorNight = new THREE.Color('#18263b');
+const _sunsetHor = new THREE.Color('#ea965e');
+const _sunsetTop = new THREE.Color('#5a5482');
+const _overcastSkyDay = new THREE.Color('#6f7c8a');
+const _overcastSkyNight = new THREE.Color('#141b26');
+const _overcastHorDay = new THREE.Color('#8e9aa6');
+const _overcastHorNight = new THREE.Color('#1b2432');
+const _overcastTmpA = new THREE.Color();
+const _overcastTmpB = new THREE.Color();
+const _sunSunset = new THREE.Color('#ffad66');
+const _sunOvercast = new THREE.Color('#cbd5e1');
+const _hemiSkyNight = new THREE.Color('#233552');
+const _hemiSkyOvercast = new THREE.Color('#8e9baa');
+const _hemiGndNight = new THREE.Color('#141922');
+const _projScreenMatrix = new THREE.Matrix4();
+const _frustum = new THREE.Frustum();
 
 const PLAYER_RADIUS = 0.34;
 const WORLD_LIMIT = 65;
@@ -713,24 +731,24 @@ export class VietnamLifeEngine {
       this.envIntensityBase = 0.85;
     } else if (quality === 'high') {
       targetDpr = Math.min(dpr, 1.5);
-      shadowSize = 2048;
+      shadowSize = 1024;
       aniso = Math.min(8, maxAniso);
-      bloomStrength = 0.16;
+      bloomStrength = 0.14;
       this.camera.far = 360;
       this.envIntensityBase = 1.0;
     } else if (quality === 'ultra') {
-      targetDpr = Math.min(dpr, 2.0);
+      targetDpr = Math.min(dpr, 1.75);
       shadowSize = 2048;
       aniso = Math.min(8, maxAniso);
-      bloomStrength = 0.22;
+      bloomStrength = 0.2;
       this.camera.far = 420;
       this.envIntensityBase = 1.15;
     } else {
-      // cinematic
-      targetDpr = Math.min(dpr, 2.5);
-      shadowSize = maxTex >= 4096 ? 4096 : 2048;
+      // cinematic: capped at 2.0 DPR & 2048 shadow map for steady Windows GPU frame times
+      targetDpr = Math.min(dpr, 2.0);
+      shadowSize = maxTex >= 2048 ? 2048 : 1024;
       aniso = Math.min(8, maxAniso);
-      bloomStrength = 0.26;
+      bloomStrength = 0.24;
       this.camera.far = 450;
       this.envIntensityBase = 1.22;
     }
@@ -975,26 +993,77 @@ export class VietnamLifeEngine {
       this.playerRig.clearMixamoModel();
     }
 
-    // 2. Apply optional Mixamo character to patrolling NPCs
-    const npcChar = m.npcCharacterId ? m.characters.find((c) => c.id === m.npcCharacterId) : null;
-    for (const npc of this.world.npcs) {
-      if (npcChar) {
-        const instance = await mixamoRegistry.instantiateCharacter(npcChar, m);
-        if (this.disposed) return;
-        if (instance) {
-          npc.rig.attachMixamoBundle(instance.root, instance.clips, instance.boundClips, {
-            modelId: npcChar.id,
-            scale: npcChar.scale,
-            heightMeters: npcChar.heightMeters,
-            rotationY: npcChar.rotationY,
-            offsetY: npcChar.offsetY,
-          });
-        } else {
-          npc.rig.clearMixamoModel();
+    // 2. Apply realistic gender/role-separated Mixamo NPC pools (never auto-clone Player REMY across city!)
+    const charById = new Map(m.characters.map((c) => [c.id, c]));
+    const pickValidPool = (explicitIds: string[] | undefined, targetRole: 'npc_male' | 'npc_female', gender: 'male' | 'female') => {
+      const seen = new Set<string>();
+      const result: typeof m.characters = [];
+      for (const id of explicitIds || []) {
+        const entry = charById.get(id);
+        if (entry && !seen.has(entry.id)) {
+          seen.add(entry.id);
+          result.push(entry);
         }
-      } else if (npc.rig.getModelId()) {
-        npc.rig.clearMixamoModel();
       }
+      for (const entry of m.characters) {
+        if (seen.has(entry.id)) continue;
+        if (entry.role === targetRole || (entry.role === 'all' && entry.gender === gender)) {
+          seen.add(entry.id);
+          result.push(entry);
+        }
+      }
+      // Honor legacy single npcCharacterId ONLY when explicitly assigned by user in Studio
+      if (result.length === 0 && m.npcCharacterId && m.npcCharacterId !== m.defaultCharacterId) {
+        const legacy = charById.get(m.npcCharacterId);
+        if (legacy && legacy.gender === gender) result.push(legacy);
+      }
+      return result;
+    };
+
+    const malePool = pickValidPool(m.npcMaleCharacterIds, 'npc_male', 'male');
+    const femalePool = pickValidPool(m.npcFemaleCharacterIds, 'npc_female', 'female');
+
+    const applyPoolToNpc = async (
+      rig: typeof this.playerRig,
+      gender: 'male' | 'female',
+      idx: number
+    ) => {
+      const pool = gender === 'female' ? femalePool : malePool;
+      if (pool.length === 0) {
+        if (rig.getModelId()) rig.clearMixamoModel();
+        return;
+      }
+      const chosen = pool[idx % pool.length];
+      // Skip unnecessary reload/reclone if already wearing this exact model
+      if (rig.getModelId() === chosen.id && rig.hasMixamo()) return;
+      const instance = await mixamoRegistry.instantiateCharacter(chosen, m, {
+        npcGroup: gender,
+        verifyExists: true,
+      });
+      if (this.disposed) return;
+      if (instance) {
+        rig.attachMixamoBundle(instance.root, instance.clips, instance.boundClips, {
+          modelId: chosen.id,
+          cacheKey: `${chosen.id}:npc:${gender}`,
+          boundClipUrls: instance.boundClipUrls,
+          scale: chosen.scale,
+          heightMeters: chosen.heightMeters,
+          rotationY: chosen.rotationY,
+          offsetY: chosen.offsetY,
+          phaseSeed: ((idx * 0.37) % 1),
+        });
+      } else if (rig.getModelId()) {
+        rig.clearMixamoModel();
+      }
+    };
+
+    for (let i = 0; i < this.world.npcs.length; i++) {
+      const npc = this.world.npcs[i];
+      await applyPoolToNpc(npc.rig, npc.gender, i);
+    }
+    for (let i = 0; i < this.world.ambientPedestrians.length; i++) {
+      const ped = this.world.ambientPedestrians[i];
+      await applyPoolToNpc(ped.rig, ped.gender, i + 2);
     }
 
     // 3. Re-sync any online remote players currently using a Mixamo model
@@ -1024,6 +1093,8 @@ export class VietnamLifeEngine {
     if (instance) {
       rp.rig.attachMixamoBundle(instance.root, instance.clips, instance.boundClips, {
         modelId: entry.id,
+        cacheKey: `${entry.id}:remote`,
+        boundClipUrls: instance.boundClipUrls,
         scale: entry.scale,
         heightMeters: entry.heightMeters,
         rotationY: entry.rotationY,
@@ -1857,21 +1928,21 @@ export class VietnamLifeEngine {
     );
 
     if (daylight > 0.01) {
-      _skyTop.set('#2864a8').lerp(new THREE.Color('#0c1728'), nightFactor);
-      _skyHorizon.set('#cce1f2').lerp(new THREE.Color('#18263b'), nightFactor);
+      _skyTop.set('#2864a8').lerp(_skyTopNight, nightFactor);
+      _skyHorizon.set('#cce1f2').lerp(_skyHorNight, nightFactor);
     } else {
       _skyTop.set('#0b1322');
       _skyHorizon.set('#162336');
     }
     if (sunsetBand > 0.05) {
-      _skyHorizon.lerp(new THREE.Color('#ea965e'), sunsetBand * 0.72 * (1 - overcast * 0.65));
-      _skyTop.lerp(new THREE.Color('#5a5482'), sunsetBand * 0.42 * (1 - overcast * 0.5));
+      _skyHorizon.lerp(_sunsetHor, sunsetBand * 0.72 * (1 - overcast * 0.65));
+      _skyTop.lerp(_sunsetTop, sunsetBand * 0.42 * (1 - overcast * 0.5));
     }
     if (overcast > 0.01) {
-      const overcastSky = new THREE.Color('#6f7c8a').lerp(new THREE.Color('#141b26'), nightFactor);
-      const overcastHor = new THREE.Color('#8e9aa6').lerp(new THREE.Color('#1b2432'), nightFactor);
-      _skyTop.lerp(overcastSky, overcast * 0.78);
-      _skyHorizon.lerp(overcastHor, overcast * 0.78);
+      _overcastTmpA.copy(_overcastSkyDay).lerp(_overcastSkyNight, nightFactor);
+      _overcastTmpB.copy(_overcastHorDay).lerp(_overcastHorNight, nightFactor);
+      _skyTop.lerp(_overcastTmpA, overcast * 0.78);
+      _skyHorizon.lerp(_overcastTmpB, overcast * 0.78);
     }
     _fogColor.copy(_skyHorizon);
 
@@ -1915,8 +1986,8 @@ export class VietnamLifeEngine {
 
     const sunWeatherDim = THREE.MathUtils.lerp(1.0, 0.36, overcast);
     if (daylight > 0.2) {
-      _sunColor.set('#fff3d9').lerp(new THREE.Color('#ffad66'), sunsetBand * 0.85);
-      _sunColor.lerp(new THREE.Color('#cbd5e1'), overcast * 0.55);
+      _sunColor.set('#fff3d9').lerp(_sunSunset, sunsetBand * 0.85);
+      _sunColor.lerp(_sunOvercast, overcast * 0.55);
       this.sunLight.color.copy(_sunColor);
       this.sunLight.intensity = THREE.MathUtils.lerp(0.5, 2.65, daylight) * sunWeatherDim;
       this.sky.uniforms.uSunColor.value.copy(_sunColor);
@@ -1927,9 +1998,9 @@ export class VietnamLifeEngine {
       this.sky.uniforms.uSunColor.value.set('#dbeafe');
     }
 
-    _hemiSky.set('#9cc4f0').lerp(new THREE.Color('#233552'), nightFactor);
-    _hemiSky.lerp(new THREE.Color('#8e9baa'), overcast * 0.45 * (1 - nightFactor));
-    _hemiGround.set('#6d5e4e').lerp(new THREE.Color('#141922'), nightFactor);
+    _hemiSky.set('#9cc4f0').lerp(_hemiSkyNight, nightFactor);
+    _hemiSky.lerp(_hemiSkyOvercast, overcast * 0.45 * (1 - nightFactor));
+    _hemiGround.set('#6d5e4e').lerp(_hemiGndNight, nightFactor);
     this.hemiLight.color.copy(_hemiSky);
     this.hemiLight.groundColor.copy(_hemiGround);
     this.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.76, daylight) * THREE.MathUtils.lerp(1.0, 0.85, overcast);
@@ -2200,6 +2271,7 @@ export class VietnamLifeEngine {
       maxSpeed: sprintSpeed,
       isGrounded: this.isGrounded,
       verticalVel: this.playerVelY,
+      isSprinting: wantSprint,
       pose: 'locomotion',
     });
 
@@ -2316,13 +2388,17 @@ export class VietnamLifeEngine {
 
     _desiredCamPos.set(
       this.playerX + dirX * actualDist,
-      Math.max(this.playerY + 0.85, targetY + dirY * actualDist + 0.28),
+      Math.max(this.playerY + 0.82, targetY + dirY * actualDist + 0.28),
       this.playerZ + dirZ * actualDist
     );
 
-    const k = 1 - Math.exp(-10 * dt);
-    this.smoothCamTarget.lerp(_camTarget, k);
-    this.smoothCamPos.lerp(_desiredCamPos, k);
+    // Smooth target follow + faster pull-in when avoiding walls (prevents TPS jitter/clipping)
+    const targetK = 1 - Math.exp(-12 * dt);
+    const camDistNow = this.smoothCamPos.distanceTo(this.smoothCamTarget);
+    const posLambda = actualDist + 0.15 < camDistNow ? 18 : 8.5;
+    const posK = 1 - Math.exp(-posLambda * dt);
+    this.smoothCamTarget.lerp(_camTarget, targetK);
+    this.smoothCamPos.lerp(_desiredCamPos, posK);
     this.camera.position.copy(this.smoothCamPos);
     this.camera.lookAt(this.smoothCamTarget);
 
@@ -2582,7 +2658,10 @@ export class VietnamLifeEngine {
     }
 
     const nightFactor = this.updateLightingForHour(this.gameHour);
-    this.world.updateDynamic(dt, this.elapsed, nightFactor);
+    this.camera.updateMatrixWorld();
+    _projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_projScreenMatrix);
+    this.world.updateDynamic(dt, this.elapsed, nightFactor, this.playerX, this.playerZ, _frustum);
     const isSprinting = this.stepPlayer(dt);
     this.stepRemotePlayers(dt);
     this.emitLocalMoveIfDue();
@@ -2595,6 +2674,26 @@ export class VietnamLifeEngine {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+
+    // Expose lightweight read-only performance metrics on window for local profiling (zero UI clutter)
+    if (nowPerf - this.lastHudPush >= 250) {
+      const info = this.renderer.info;
+      (window as unknown as Record<string, unknown>).__VLO_PERF__ = {
+        version: '0.4.5',
+        fps: this.currentFps,
+        frameMs: Number((rawDelta * 1000).toFixed(1)),
+        drawCalls: info.render.calls,
+        triangles: info.render.triangles,
+        geometries: info.memory.geometries,
+        textures: info.memory.textures,
+        npcsTotal: this.world.npcs.length + this.world.ambientPedestrians.length,
+        mixamoNpcs: [...this.world.npcs, ...this.world.ambientPedestrians].filter((n) => n.rig.hasMixamo()).length,
+        playerHasMixamo: this.playerRig.hasMixamo(),
+        quality: this.save.graphicsQuality,
+        pixelRatio: this.renderer.getPixelRatio(),
+      };
+    }
+
     this.pushHud(false);
 
     if (this.isSoftwareGl) this.afterDraw(this.tick);

@@ -1017,10 +1017,15 @@ async function startServer() {
     if (target.subdir === 'characters') {
       const chars = Array.isArray(manifest.characters) ? (manifest.characters as Array<Record<string, unknown>>) : [];
       const existing = chars.find((c) => c.url === target.publicUrl);
+      const validRole =
+        meta.role === 'player' || meta.role === 'npc_male' || meta.role === 'npc_female' || meta.role === 'all'
+          ? meta.role
+          : 'player';
       const entry: Record<string, unknown> = {
         id: typeof existing?.id === 'string' ? existing.id : itemId,
         name: sanitizeText(meta.name, 60) || target.safeName.replace(/\.[^.]+$/, ''),
         gender: meta.gender === 'female' ? 'female' : 'male',
+        role: validRole,
         url: target.publicUrl,
         format: target.ext.slice(1),
         sizeBytes,
@@ -1038,6 +1043,14 @@ async function startServer() {
         animations: (existing?.animations as Record<string, string>) || {},
       };
       manifest.characters = [...chars.filter((c) => c.url !== target.publicUrl), entry];
+      // Auto-add uploaded NPC characters into the matching NPC pool
+      if (validRole === 'npc_male') {
+        const pool = Array.isArray(manifest.npcMaleCharacterIds) ? (manifest.npcMaleCharacterIds as string[]) : [];
+        if (!pool.includes(String(entry.id))) manifest.npcMaleCharacterIds = [...pool, String(entry.id)];
+      } else if (validRole === 'npc_female') {
+        const pool = Array.isArray(manifest.npcFemaleCharacterIds) ? (manifest.npcFemaleCharacterIds as string[]) : [];
+        if (!pool.includes(String(entry.id))) manifest.npcFemaleCharacterIds = [...pool, String(entry.id)];
+      }
       writeMixamoManifest(manifest);
       return { item: entry, manifest };
     }
@@ -1083,7 +1096,7 @@ async function startServer() {
     const texturesDir = path.resolve(MIXAMO_ROOT, 'textures');
     res.json({
       ok: true,
-      version: '0.4.3-mixamo-upload-hotfix',
+      version: '0.4.5-realistic-npc-character-engine',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,
       chunkBytes: MIXAMO_CHUNK_BYTES,
@@ -1106,6 +1119,175 @@ async function startServer() {
       res.json(readMixamoManifest());
     } catch {
       res.status(500).json({ ok: false, error: 'Không đọc được Mixamo manifest.' });
+    }
+  });
+
+  // Read-only runtime asset backup helpers (Mixamo & City uploaded files).
+  // Strictly scoped to public/assets/{mixamo,city}, skipping dotfiles, .tmp, and symlinks.
+  const collectRuntimeBackupFiles = (scope: string): Array<{ abs: string; zipPath: string; url: string; sizeBytes: number }> => {
+    const allowedScopes: Record<string, Array<{ root: string; prefix: string; urlPrefix: string }>> = {
+      all: [
+        { root: MIXAMO_ROOT, prefix: 'public/assets/mixamo', urlPrefix: '/assets/mixamo' },
+        { root: path.resolve(ASSETS_ROOT, 'city'), prefix: 'public/assets/city', urlPrefix: '/assets/city' },
+      ],
+      mixamo: [{ root: MIXAMO_ROOT, prefix: 'public/assets/mixamo', urlPrefix: '/assets/mixamo' }],
+      character: [{ root: path.resolve(MIXAMO_ROOT, 'characters'), prefix: 'public/assets/mixamo/characters', urlPrefix: '/assets/mixamo/characters' }],
+      animations: [{ root: path.resolve(MIXAMO_ROOT, 'animations'), prefix: 'public/assets/mixamo/animations', urlPrefix: '/assets/mixamo/animations' }],
+      city: [{ root: path.resolve(ASSETS_ROOT, 'city'), prefix: 'public/assets/city', urlPrefix: '/assets/city' }],
+    };
+    const targets = allowedScopes[scope] || allowedScopes.all;
+    const files: Array<{ abs: string; zipPath: string; url: string; sizeBytes: number }> = [];
+    const walkSafe = (rootDir: string, curDir: string, prefix: string, urlPrefix: string) => {
+      if (!fs.existsSync(curDir)) return;
+      for (const entry of fs.readdirSync(curDir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.') || entry.name === '.tmp') continue;
+        const abs = path.resolve(curDir, entry.name);
+        if (!abs.startsWith(rootDir + path.sep)) continue;
+        const lstat = fs.lstatSync(abs);
+        if (lstat.isSymbolicLink()) continue;
+        if (lstat.isDirectory()) {
+          walkSafe(rootDir, abs, prefix, urlPrefix);
+        } else if (lstat.isFile()) {
+          const rel = path.relative(rootDir, abs).split(path.sep).join('/');
+          files.push({
+            abs,
+            zipPath: `${prefix}/${rel}`,
+            url: `${urlPrefix}/${rel}`,
+            sizeBytes: lstat.size,
+          });
+        }
+      }
+    };
+    for (const t of targets) walkSafe(t.root, t.root, t.prefix, t.urlPrefix);
+    files.sort((a, b) => a.zipPath.localeCompare(b.zipPath));
+    return files;
+  };
+
+  const crc32Table = (() => {
+    const tbl = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      tbl[i] = c >>> 0;
+    }
+    return tbl;
+  })();
+
+  const updateCrc32 = (crc: number, chunk: Buffer): number => {
+    let c = crc ^ 0xffffffff;
+    for (let i = 0; i < chunk.length; i++) {
+      c = crc32Table[(c ^ chunk[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  };
+
+  app.get('/api/mixamo/backup-manifest', (req, res) => {
+    try {
+      const scope = typeof req.query.scope === 'string' ? req.query.scope : 'all';
+      const files = collectRuntimeBackupFiles(scope).map((f) => {
+        const hash = crypto.createHash('sha256').update(fs.readFileSync(f.abs)).digest('hex');
+        return { path: f.zipPath, url: f.url, sizeBytes: f.sizeBytes, sha256: hash };
+      });
+      const totalBytes = files.reduce((sum, f) => sum + f.sizeBytes, 0);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        version: '0.4.5',
+        scope,
+        fileCount: files.length,
+        totalBytes,
+        totalMB: Number((totalBytes / (1024 * 1024)).toFixed(2)),
+        exportZipUrl: `/api/mixamo/export-zip?scope=${encodeURIComponent(scope)}`,
+        files,
+      });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Không tạo được danh mục sao lưu.' });
+    }
+  });
+
+  app.get('/api/mixamo/export-zip', (req, res) => {
+    try {
+      const scope = typeof req.query.scope === 'string' ? req.query.scope : 'mixamo';
+      const safeScope = ['all', 'mixamo', 'character', 'animations', 'city'].includes(scope) ? scope : 'mixamo';
+      const files = collectRuntimeBackupFiles(safeScope);
+      if (files.length === 0) {
+        res.status(404).json({ ok: false, error: 'Không có tệp tài nguyên để xuất.' });
+        return;
+      }
+
+      const fileName = `vlo-${safeScope}-assets-v0.4.4.1.zip`;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.setHeader('Cache-Control', 'no-store');
+
+      // Pure-Node STORE ZIP writer (zero temp files, zero shell calls, no compression overhead on binary FBX).
+      const centralChunks: Buffer[] = [];
+      let offset = 0;
+
+      for (const f of files) {
+        const data = fs.readFileSync(f.abs);
+        const nameBuf = Buffer.from(f.zipPath, 'utf8');
+        const crc = updateCrc32(0, data);
+
+        const localHeader = Buffer.alloc(30);
+        localHeader.writeUInt32LE(0x04034b50, 0); // local file header sig
+        localHeader.writeUInt16LE(20, 4);         // version needed
+        localHeader.writeUInt16LE(0x0800, 6);     // UTF-8 flag
+        localHeader.writeUInt16LE(0, 8);          // method = STORE
+        localHeader.writeUInt16LE(0, 10);         // mod time
+        localHeader.writeUInt16LE(0x5821, 12);    // mod date (2024-01-01)
+        localHeader.writeUInt32LE(crc, 14);
+        localHeader.writeUInt32LE(data.length, 18);
+        localHeader.writeUInt32LE(data.length, 22);
+        localHeader.writeUInt16LE(nameBuf.length, 26);
+        localHeader.writeUInt16LE(0, 28);
+
+        res.write(localHeader);
+        res.write(nameBuf);
+        res.write(data);
+
+        const cdHeader = Buffer.alloc(46);
+        cdHeader.writeUInt32LE(0x02014b50, 0); // central dir sig
+        cdHeader.writeUInt16LE(20, 4);         // version made by
+        cdHeader.writeUInt16LE(20, 6);         // version needed
+        cdHeader.writeUInt16LE(0x0800, 8);     // UTF-8 flag
+        cdHeader.writeUInt16LE(0, 10);         // method = STORE
+        cdHeader.writeUInt16LE(0, 12);
+        cdHeader.writeUInt16LE(0x5821, 14);
+        cdHeader.writeUInt32LE(crc, 16);
+        cdHeader.writeUInt32LE(data.length, 20);
+        cdHeader.writeUInt32LE(data.length, 24);
+        cdHeader.writeUInt16LE(nameBuf.length, 28);
+        cdHeader.writeUInt16LE(0, 30);
+        cdHeader.writeUInt16LE(0, 32);
+        cdHeader.writeUInt16LE(0, 34);
+        cdHeader.writeUInt16LE(0, 36);
+        cdHeader.writeUInt32LE(0, 38);
+        cdHeader.writeUInt32LE(offset, 42);
+        centralChunks.push(cdHeader, nameBuf);
+
+        offset += 30 + nameBuf.length + data.length;
+      }
+
+      const cdSize = centralChunks.reduce((sum, b) => sum + b.length, 0);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(0, 4);
+      eocd.writeUInt16LE(0, 6);
+      eocd.writeUInt16LE(files.length, 8);
+      eocd.writeUInt16LE(files.length, 10);
+      eocd.writeUInt32LE(cdSize, 12);
+      eocd.writeUInt32LE(offset, 16);
+      eocd.writeUInt16LE(0, 20);
+
+      for (const b of centralChunks) res.write(b);
+      res.end(eocd);
+    } catch {
+      if (!res.headersSent) {
+        res.status(500).json({ ok: false, error: 'Không tạo được gói ZIP sao lưu.' });
+      } else {
+        res.end();
+      }
     }
   });
 
@@ -1492,12 +1674,29 @@ async function startServer() {
         }
       }
 
+      if ('npcMaleCharacterIds' in body && Array.isArray(body.npcMaleCharacterIds)) {
+        const validIds = new Set(chars.map((c) => String(c.id)));
+        manifest.npcMaleCharacterIds = Array.from(
+          new Set(body.npcMaleCharacterIds.filter((id): id is string => typeof id === 'string' && validIds.has(id)))
+        );
+      }
+
+      if ('npcFemaleCharacterIds' in body && Array.isArray(body.npcFemaleCharacterIds)) {
+        const validIds = new Set(chars.map((c) => String(c.id)));
+        manifest.npcFemaleCharacterIds = Array.from(
+          new Set(body.npcFemaleCharacterIds.filter((id): id is string => typeof id === 'string' && validIds.has(id)))
+        );
+      }
+
       if (body.characterUpdate && typeof body.characterUpdate === 'object') {
         const cu = body.characterUpdate as Record<string, unknown>;
         const target = chars.find((c) => c.id === cu.id);
         if (target) {
           if (typeof cu.name === 'string') target.name = sanitizeText(cu.name, 60) || target.name;
           if (cu.gender === 'male' || cu.gender === 'female') target.gender = cu.gender;
+          if (cu.role === 'player' || cu.role === 'npc_male' || cu.role === 'npc_female' || cu.role === 'all') {
+            target.role = cu.role;
+          }
           if (isFiniteNum(cu.scale)) target.scale = clamp(cu.scale, 0.01, 10);
           if (isFiniteNum(cu.heightMeters)) target.heightMeters = clamp(cu.heightMeters, 1.0, 2.3);
           if (isFiniteNum(cu.rotationY)) target.rotationY = cu.rotationY;
@@ -1533,6 +1732,24 @@ async function startServer() {
         manifest.actionBindings = nextBindings;
       }
 
+      if (body.npcActionBindings && typeof body.npcActionBindings === 'object') {
+        const rawNpc = body.npcActionBindings as Record<string, unknown>;
+        const curNpc = ((manifest.npcActionBindings as Record<string, Record<string, string>>) || {});
+        const nextNpc: Record<string, Record<string, string>> = {
+          male: { ...(curNpc.male || {}) },
+          female: { ...(curNpc.female || {}) },
+        };
+        for (const grp of ['male', 'female'] as const) {
+          if (!rawNpc[grp] || typeof rawNpc[grp] !== 'object') continue;
+          for (const [k, v] of Object.entries(rawNpc[grp] as Record<string, unknown>)) {
+            if (!MIXAMO_ACTION_KEYS.has(k)) continue;
+            if (v === null || v === '') delete nextNpc[grp][k];
+            else if (typeof v === 'string' && v.length <= 80) nextNpc[grp][k] = sanitizeText(v, 80);
+          }
+        }
+        manifest.npcActionBindings = nextNpc;
+      }
+
       writeMixamoManifest(manifest);
       res.json({ ok: true, manifest });
     } catch {
@@ -1566,6 +1783,12 @@ async function startServer() {
       if (manifest.npcCharacterId && removedCharIds.has(String(manifest.npcCharacterId))) {
         manifest.npcCharacterId = null;
       }
+      if (Array.isArray(manifest.npcMaleCharacterIds)) {
+        manifest.npcMaleCharacterIds = (manifest.npcMaleCharacterIds as string[]).filter((id) => !removedCharIds.has(id));
+      }
+      if (Array.isArray(manifest.npcFemaleCharacterIds)) {
+        manifest.npcFemaleCharacterIds = (manifest.npcFemaleCharacterIds as string[]).filter((id) => !removedCharIds.has(id));
+      }
       const anims = Array.isArray(manifest.animations) ? (manifest.animations as Array<Record<string, unknown>>) : [];
       const removedAnimIds = new Set(anims.filter((a) => a.url === targetUrl).map((a) => String(a.id)));
       manifest.animations = anims.filter((a) => a.url !== targetUrl);
@@ -1574,6 +1797,15 @@ async function startServer() {
         if (removedAnimIds.has(v)) delete bindings[k];
       }
       manifest.actionBindings = bindings;
+      if (manifest.npcActionBindings && typeof manifest.npcActionBindings === 'object') {
+        const npcB = manifest.npcActionBindings as Record<string, Record<string, string>>;
+        for (const grp of ['male', 'female'] as const) {
+          if (!npcB[grp]) continue;
+          for (const [k, v] of Object.entries(npcB[grp])) {
+            if (removedAnimIds.has(v)) delete npcB[grp][k];
+          }
+        }
+      }
       writeMixamoManifest(manifest);
       res.json({ ok: true, manifest });
     } catch {

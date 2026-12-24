@@ -40,10 +40,13 @@ export const MIXAMO_ACTION_MAP: Record<MixamoActionKey, MixamoActionMeta> = Obje
   MIXAMO_ACTION_LIST.map((item) => [item.key, item])
 ) as Record<MixamoActionKey, MixamoActionMeta>;
 
+export type MixamoCharacterRole = 'player' | 'npc_male' | 'npc_female' | 'all';
+
 export interface MixamoCharacterEntry {
   id: string;
   name: string;
   gender: 'male' | 'female';
+  role?: MixamoCharacterRole;
   url: string;
   format: string;
   sizeBytes: number;
@@ -88,15 +91,77 @@ export interface MixamoChecklistItem {
   targetFolder: string;
 }
 
+export interface MixamoNpcActionBindings {
+  male?: Partial<Record<MixamoActionKey, string>>;
+  female?: Partial<Record<MixamoActionKey, string>>;
+}
+
 export interface MixamoManifest {
   version: string;
   updatedAt: string;
   defaultCharacterId: string | null;
   npcCharacterId: string | null;
+  npcMaleCharacterIds?: string[];
+  npcFemaleCharacterIds?: string[];
+  npcActionBindings?: MixamoNpcActionBindings;
   characters: MixamoCharacterEntry[];
   animations: MixamoAnimationEntry[];
   actionBindings: Partial<Record<MixamoActionKey, string>>;
   manualChecklist: MixamoChecklistItem[];
+}
+
+export function getCharacterEffectiveRole(entry: MixamoCharacterEntry): MixamoCharacterRole {
+  if (entry.role === 'player' || entry.role === 'npc_male' || entry.role === 'npc_female' || entry.role === 'all') {
+    return entry.role;
+  }
+  return 'player';
+}
+
+/**
+ * Lightweight client-side magic-header validator before starting a 4 MB chunked upload.
+ * Rejects empty, corrupted, or renamed HTML/text files disguised as .fbx / .glb / .gltf.
+ */
+export async function validateMixamoFileHeader(
+  file: File
+): Promise<{ valid: boolean; format: string; error?: string }> {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (!['fbx', 'glb', 'gltf'].includes(ext)) {
+    return { valid: false, format: ext, error: `Định dạng ".${ext}" không được hỗ trợ (chỉ .fbx, .glb, .gltf).` };
+  }
+  if (file.size < 32) {
+    return { valid: false, format: ext, error: 'Tệp quá nhỏ hoặc rỗng, không phải file 3D hợp lệ.' };
+  }
+  try {
+    const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+    const ascii = String.fromCharCode(...head);
+    if (ext === 'fbx') {
+      const isBinaryFbx = ascii.startsWith('Kaydara FBX Binary');
+      const isAsciiFbx = ascii.includes('; FBX') || ascii.includes('FBXHeaderExtension');
+      if (!isBinaryFbx && !isAsciiFbx) {
+        return {
+          valid: false,
+          format: ext,
+          error: 'Chữ ký tệp không phải FBX hợp lệ (thiếu "Kaydara FBX Binary" hoặc header ASCII FBX).',
+        };
+      }
+      return { valid: true, format: isBinaryFbx ? 'fbx-binary' : 'fbx-ascii' };
+    }
+    if (ext === 'glb') {
+      const isGlb = head[0] === 0x67 && head[1] === 0x6c && head[2] === 0x54 && head[3] === 0x46; // 'glTF'
+      if (!isGlb) {
+        return { valid: false, format: ext, error: 'Chữ ký tệp không phải GLB nhị phân hợp lệ (thiếu magic "glTF").' };
+      }
+      return { valid: true, format: 'glb' };
+    }
+    // gltf JSON
+    const trimmed = ascii.trimStart();
+    if (!trimmed.startsWith('{')) {
+      return { valid: false, format: ext, error: 'Tệp .gltf không phải cấu trúc JSON hợp lệ.' };
+    }
+    return { valid: true, format: 'gltf' };
+  } catch {
+    return { valid: false, format: ext, error: 'Không thể đọc header tệp để kiểm tra tính hợp lệ.' };
+  }
 }
 
 export interface SkeletonReport {
@@ -267,6 +332,7 @@ export function retargetMixamoClip(
 
 /**
  * Full 18-state AnimationMixer runtime controller for Mixamo FBX/GLB characters.
+ * Shares cached & optimized retargeted clips across actors while maintaining independent mixers.
  */
 export class MixamoRuntimeAnimator {
   public readonly mixer: THREE.AnimationMixer;
@@ -276,17 +342,46 @@ export class MixamoRuntimeAnimator {
   private currentAction: THREE.AnimationAction | null = null;
   private currentKey: MixamoActionKey | null = null;
   private oneShotTimer = 0;
+  private clipCacheKey = '';
 
-  constructor(targetRoot: THREE.Object3D, initialClips: THREE.AnimationClip[] = []) {
+  constructor(targetRoot: THREE.Object3D, initialClips: THREE.AnimationClip[] = [], cacheKey = '') {
     this.targetRoot = targetRoot;
+    this.clipCacheKey = cacheKey;
     this.mixer = new THREE.AnimationMixer(targetRoot);
     this.registerClips(initialClips);
+  }
+
+  private getOrBuildClip(rawClip: THREE.AnimationClip, tag: string, inPlace = true): THREE.AnimationClip {
+    if (this.clipCacheKey) {
+      const fullKey = `${this.clipCacheKey}|${tag}|${inPlace ? 1 : 0}`;
+      const hit = retargetedClipCache.get(fullKey);
+      if (hit) return hit;
+      const built = retargetMixamoClip(rawClip, this.targetRoot, inPlace);
+      if (built.tracks.length > 0) {
+        try {
+          built.optimize();
+        } catch {
+          // ignore non-optimizable tracks
+        }
+        retargetedClipCache.set(fullKey, built);
+      }
+      return built;
+    }
+    const built = retargetMixamoClip(rawClip, this.targetRoot, inPlace);
+    if (built.tracks.length > 0) {
+      try {
+        built.optimize();
+      } catch {
+        // ignore
+      }
+    }
+    return built;
   }
 
   registerClips(clips: THREE.AnimationClip[]): void {
     for (const raw of clips) {
       if (!raw) continue;
-      const clip = retargetMixamoClip(raw, this.targetRoot, true);
+      const clip = this.getOrBuildClip(raw, `emb:${raw.name}`, true);
       if (clip.tracks.length === 0) continue;
       const action = this.mixer.clipAction(clip);
       this.rawActions.set(raw.name, action);
@@ -300,8 +395,8 @@ export class MixamoRuntimeAnimator {
     }
   }
 
-  bindActionClip(key: MixamoActionKey, rawClip: THREE.AnimationClip, inPlace = true): boolean {
-    const clip = retargetMixamoClip(rawClip, this.targetRoot, inPlace);
+  bindActionClip(key: MixamoActionKey, rawClip: THREE.AnimationClip, inPlace = true, sourceTag?: string): boolean {
+    const clip = this.getOrBuildClip(rawClip, sourceTag ? `ext:${sourceTag}:${rawClip.name}` : `ext:${key}:${rawClip.name}`, inPlace);
     if (clip.tracks.length === 0) return false;
     const action = this.mixer.clipAction(clip);
     const meta = MIXAMO_ACTION_MAP[key];
@@ -333,11 +428,7 @@ export class MixamoRuntimeAnimator {
     return this.currentKey ?? 'idle';
   }
 
-  play(key: MixamoActionKey, fadeSec = 0.2, timeScale = 1): boolean {
-    if (this.currentKey === key && this.currentAction) {
-      this.currentAction.setEffectiveTimeScale(timeScale);
-      return true;
-    }
+  play(key: MixamoActionKey, fadeSec = 0.24, timeScale = 1): boolean {
     // Intelligent fallback chain so movement never freezes if only Idle/Walk/Run are uploaded
     let resolvedKey: MixamoActionKey = key;
     let next = this.actions.get(key);
@@ -359,10 +450,28 @@ export class MixamoRuntimeAnimator {
     }
     if (!next) return false;
 
+    if (this.currentKey === resolvedKey && this.currentAction === next) {
+      // Smoothly damp timeScale to eliminate abrupt stride pops
+      const curTs = next.getEffectiveTimeScale();
+      next.setEffectiveTimeScale(curTs + (timeScale - curTs) * 0.25);
+      return true;
+    }
+
     const meta = MIXAMO_ACTION_MAP[resolvedKey];
-    next.reset().setEffectiveTimeScale(timeScale).setEffectiveWeight(1).play();
+    const isLocomotionSwap =
+      (this.currentKey === 'walk' && (resolvedKey === 'run' || resolvedKey === 'sprint')) ||
+      ((this.currentKey === 'run' || this.currentKey === 'sprint') && resolvedKey === 'walk');
+
+    next.enabled = true;
+    next.setEffectiveTimeScale(timeScale);
+    next.setEffectiveWeight(1);
+    if (!isLocomotionSwap || !meta?.loop) {
+      next.reset();
+    }
+    next.play();
     if (this.currentAction && this.currentAction !== next) {
-      this.currentAction.crossFadeTo(next, fadeSec, false);
+      // Warp stride phase smoothly when transitioning walk <-> run
+      this.currentAction.crossFadeTo(next, fadeSec, isLocomotionSwap);
     }
     this.currentAction = next;
     this.currentKey = resolvedKey;
@@ -370,12 +479,24 @@ export class MixamoRuntimeAnimator {
     return true;
   }
 
+  /**
+   * Randomize starting phase for ambient NPCs so a sidewalk group doesn't march in robotic lockstep.
+   */
+  randomizePhase(seed: number): void {
+    if (!this.currentAction) return;
+    const dur = this.currentAction.getClip().duration;
+    if (dur > 0.1) {
+      this.currentAction.time = Math.abs(seed % 1) * dur;
+    }
+  }
+
   update(dt: number): void {
+    if (dt <= 0) return;
     this.mixer.update(dt);
     if (this.oneShotTimer > 0) {
       this.oneShotTimer -= dt;
       if (this.oneShotTimer <= 0 && this.currentKey !== 'idle') {
-        this.play('idle', 0.22, 1);
+        this.play('idle', 0.24, 1);
       }
     }
   }
@@ -436,11 +557,14 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+const retargetedClipCache = new Map<string, THREE.AnimationClip>();
+
 class MixamoAssetRegistry {
   private fbxLoader = new FBXLoader();
   private gltfLoader = new GLTFLoader();
   private manifest: MixamoManifest | null = null;
   private assetCache = new Map<string, Promise<LoadedMixamoAsset | null>>();
+  private existsCache = new Map<string, Promise<boolean>>();
 
   async fetchManifest(force = false): Promise<MixamoManifest | null> {
     if (this.manifest && !force) return this.manifest;
@@ -466,8 +590,36 @@ class MixamoAssetRegistry {
   }
 
   clearCache(url?: string): void {
-    if (url) this.assetCache.delete(url);
-    else this.assetCache.clear();
+    if (url) {
+      this.assetCache.delete(url);
+      this.existsCache.delete(url);
+      for (const k of Array.from(retargetedClipCache.keys())) {
+        if (k.includes(url)) retargetedClipCache.delete(k);
+      }
+    } else {
+      this.assetCache.clear();
+      this.existsCache.clear();
+      retargetedClipCache.clear();
+    }
+  }
+
+  /**
+   * Lightweight HEAD check cached per URL so NPC pools only use models that actually exist on disk.
+   */
+  async verifyAssetExists(url: string): Promise<boolean> {
+    if (!url) return false;
+    const hit = this.existsCache.get(url);
+    if (hit) return hit;
+    const p = enqueueAssetTask(async () => {
+      try {
+        const res = await fetch(url, { method: 'HEAD', cache: 'default' });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }, 3);
+    this.existsCache.set(url, p);
+    return p;
   }
 
   private lastLoadError = new Map<string, string>();
@@ -545,17 +697,27 @@ class MixamoAssetRegistry {
 
   /**
    * Builds an independent SkeletonUtils-cloned character instance plus bound clips
-   * ready to attach to local player, remote players, or NPCs.
+   * ready to attach to local player, remote players, or NPCs (with optional NPC group overrides).
+   * Shares underlying geometry/textures and cached optimized AnimationClips across instances.
    */
   async instantiateCharacter(
     entry: MixamoCharacterEntry,
-    manifest: MixamoManifest
+    manifest: MixamoManifest,
+    opts?: { npcGroup?: 'male' | 'female'; verifyExists?: boolean }
   ): Promise<{
     root: THREE.Group;
     clips: THREE.AnimationClip[];
     boundClips: Partial<Record<MixamoActionKey, THREE.AnimationClip>>;
+    boundClipUrls: Partial<Record<MixamoActionKey, string>>;
     skeleton: SkeletonReport;
   } | null> {
+    if (opts?.verifyExists) {
+      const exists = await this.verifyAssetExists(entry.url);
+      if (!exists) {
+        this.lastLoadError.set(entry.url, 'Tệp không tồn tại trên máy chủ (HEAD 404).');
+        return null;
+      }
+    }
     const charBundle = await this.loadAsset(entry.url);
     if (!charBundle) return null;
 
@@ -564,22 +726,35 @@ class MixamoAssetRegistry {
       if (child instanceof THREE.Mesh) {
         child.userData.isCustomGltf = true;
         child.userData.assetId = entry.id;
+        // Ensure SkinnedMesh materials keep sharing textures/shaders without unintended cloning
+        if (child instanceof THREE.SkinnedMesh) {
+          child.frustumCulled = true;
+        }
       }
     });
 
-    // Gather bound animation clips from manifest actionBindings + per-character overrides
+    // Gather bound animation clips: per-character override > NPC group override > global binding
     const boundClips: Partial<Record<MixamoActionKey, THREE.AnimationClip>> = {};
+    const boundClipUrls: Partial<Record<MixamoActionKey, string>> = {};
     const animLookup = new Map(manifest.animations.map((a) => [a.id, a]));
+    const groupBindings =
+      opts?.npcGroup === 'male'
+        ? manifest.npcActionBindings?.male
+        : opts?.npcGroup === 'female'
+          ? manifest.npcActionBindings?.female
+          : undefined;
 
     for (const meta of MIXAMO_ACTION_LIST) {
       const charUrl = entry.animations?.[meta.key];
-      const bindingId = manifest.actionBindings?.[meta.key];
+      const groupAnimId = groupBindings?.[meta.key];
+      const bindingId = groupAnimId || manifest.actionBindings?.[meta.key];
       const animEntry = bindingId ? animLookup.get(bindingId) : undefined;
       const targetUrl = charUrl || animEntry?.url;
       if (!targetUrl) continue;
       const animBundle = await this.loadAsset(targetUrl);
       if (animBundle && animBundle.animations.length > 0) {
         boundClips[meta.key] = animBundle.animations[0];
+        boundClipUrls[meta.key] = targetUrl;
       }
     }
 
@@ -587,6 +762,7 @@ class MixamoAssetRegistry {
       root: clone,
       clips: charBundle.animations || [],
       boundClips,
+      boundClipUrls,
       skeleton: charBundle.skeleton,
     };
   }

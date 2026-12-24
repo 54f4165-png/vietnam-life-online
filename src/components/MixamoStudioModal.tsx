@@ -21,8 +21,11 @@ import {
 import {
   MIXAMO_ACTION_LIST,
   MixamoRuntimeAnimator,
+  getCharacterEffectiveRole,
   mixamoRegistry,
+  validateMixamoFileHeader,
   type MixamoCharacterEntry,
+  type MixamoCharacterRole,
   type MixamoManifest,
   type SkeletonReport,
 } from '../game/mixamoEngine';
@@ -192,6 +195,8 @@ export function MixamoStudioModal({
   const [charFile, setCharFile] = useState<File | null>(null);
   const [charName, setCharName] = useState('');
   const [charGender, setCharGender] = useState<'male' | 'female'>('male');
+  const [charRole, setCharRole] = useState<MixamoCharacterRole>('player');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'player' | 'npc_male' | 'npc_female'>('all');
 
   // Animation upload form
   const [animFile, setAnimFile] = useState<File | null>(null);
@@ -199,6 +204,7 @@ export function MixamoStudioModal({
   const [animActionKey, setAnimActionKey] = useState<MixamoActionKey>('idle');
   const [animInPlace, setAnimInPlace] = useState(true);
   const [animBindNow, setAnimBindNow] = useState(true);
+  const [animTargetGroup, setAnimTargetGroup] = useState<'global' | 'male' | 'female'>('global');
 
   // Editable transform parameters for selected character
   const [editHeight, setEditHeight] = useState(1.72);
@@ -307,8 +313,8 @@ export function MixamoStudioModal({
     const height = Math.max(220, mount.clientHeight);
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.05, 80);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -757,12 +763,18 @@ export function MixamoStudioModal({
       setStatusMsg({ text: 'Vui lòng chọn tệp nhân vật (.fbx, .glb hoặc .gltf).', tone: 'err' });
       return;
     }
+    const headerCheck = await validateMixamoFileHeader(charFile);
+    if (!headerCheck.valid) {
+      setStatusMsg({ text: `Kiểm tra FBX/GLB thất bại: ${headerCheck.error}`, tone: 'err' });
+      return;
+    }
     setBusy(true);
-    setStatusMsg({ text: `Đang tải "${charFile.name}" (${formatBytes(charFile.size)}) lên máy chủ...`, tone: 'info' });
+    setStatusMsg({ text: `Đang tải "${charFile.name}" (${formatBytes(charFile.size)} · ${headerCheck.format}) lên máy chủ...`, tone: 'info' });
     const result = await uploadMixamoFileChunked(charFile, 'characters', {
       name: charName.trim() || charFile.name.replace(/\.[^.]+$/, ''),
-      gender: charGender,
-      heightMeters: charGender === 'female' ? 1.66 : 1.74,
+      gender: charRole === 'npc_female' ? 'female' : charRole === 'npc_male' ? 'male' : charGender,
+      role: charRole,
+      heightMeters: (charRole === 'npc_female' || charGender === 'female') ? 1.66 : 1.74,
       scale: 1,
       rotationY: 0,
       offsetY: 0,
@@ -795,13 +807,18 @@ export function MixamoStudioModal({
       setStatusMsg({ text: 'Vui lòng chọn tệp animation (.fbx, .glb hoặc .gltf).', tone: 'err' });
       return;
     }
+    const headerCheck = await validateMixamoFileHeader(animFile);
+    if (!headerCheck.valid) {
+      setStatusMsg({ text: `Kiểm tra animation thất bại: ${headerCheck.error}`, tone: 'err' });
+      return;
+    }
     setBusy(true);
-    setStatusMsg({ text: `Đang tải animation "${animFile.name}" (${formatBytes(animFile.size)})...`, tone: 'info' });
+    setStatusMsg({ text: `Đang tải animation "${animFile.name}" (${formatBytes(animFile.size)} · ${headerCheck.format})...`, tone: 'info' });
     const result = await uploadMixamoFileChunked(animFile, 'animations', {
       name: animName.trim() || animFile.name.replace(/\.[^.]+$/, ''),
       actionKey: animActionKey,
       inPlace: animInPlace,
-      bindNow: animBindNow,
+      bindNow: animBindNow && animTargetGroup === 'global',
     });
     setBusy(false);
 
@@ -888,7 +905,7 @@ export function MixamoStudioModal({
             </div>
             <div>
               <h2 className="text-sm font-bold tracking-wide text-white">
-                MIXAMO STUDIO <span className="text-amber-400">· V0.4.3 – MIXAMO UPLOAD HOTFIX</span>
+                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5 – REALISTIC NPC &amp; CHARACTER ENGINE</span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 Upload phân đoạn nhị phân tối đa {health ? formatBytes(health.maxFileBytes) : '100 MB'} · Chunk{' '}
@@ -1025,8 +1042,8 @@ export function MixamoStudioModal({
                 disabled={busy}
                 onClick={() =>
                   patchManifest(
-                    { defaultCharacterId: null, npcCharacterId: null },
-                    'Đã khôi phục nhân vật dự phòng mặc định cho người chơi và NPC.'
+                    { defaultCharacterId: null, npcCharacterId: null, npcMaleCharacterIds: [], npcFemaleCharacterIds: [] },
+                    'Đã khôi phục nhân vật dự phòng mặc định cho người chơi và toàn bộ NPC.'
                   )
                 }
                 className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/10 disabled:opacity-50"
@@ -1255,6 +1272,21 @@ export function MixamoStudioModal({
                           <option value="female">Nữ</option>
                         </select>
                       </div>
+                      <select
+                        value={charRole}
+                        onChange={(e) => {
+                          const r = e.target.value as MixamoCharacterRole;
+                          setCharRole(r);
+                          if (r === 'npc_female') setCharGender('female');
+                          else if (r === 'npc_male') setCharGender('male');
+                        }}
+                        className="w-full rounded-lg border border-white/15 bg-[#0a0f16] px-2.5 py-1.5 text-xs text-white"
+                      >
+                        <option value="player">Phân loại: Player (Nhân vật người chơi)</option>
+                        <option value="npc_male">Phân loại: NPC Nam (Đi bộ / sinh hoạt)</option>
+                        <option value="npc_female">Phân loại: NPC Nữ (Đi bộ / sinh hoạt)</option>
+                        <option value="all">Phân loại: Dùng chung</option>
+                      </select>
                       <button
                         type="submit"
                         disabled={busy || !charFile}
@@ -1357,83 +1389,146 @@ export function MixamoStudioModal({
                           />
                         </label>
 
-                        <div className="grid grid-cols-2 gap-2 pt-1">
+                        <div className="grid grid-cols-3 gap-1.5 pt-1">
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() =>
                               patchManifest(
                                 { defaultCharacterId: selectedChar.id },
-                                `Đã đặt "${selectedChar.name}" làm nhân vật mặc định cho người chơi.`
+                                `Đã đặt "${selectedChar.name}" làm nhân vật Player.`
                               )
                             }
-                            className="flex items-center justify-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-2 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                            className="flex items-center justify-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-2 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
                           >
-                            <UserCheck className="h-3.5 w-3.5" /> Đặt làm Player
+                            <UserCheck className="h-3.5 w-3.5" /> Player
                           </button>
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() =>
-                              patchManifest(
-                                { npcCharacterId: selectedChar.id },
-                                `Đã áp dụng "${selectedChar.name}" cho NPC đi bộ.`
-                              )
-                            }
-                            className="flex items-center justify-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25"
+                            onClick={() => {
+                              const cur = manifest?.npcMaleCharacterIds || [];
+                              const exists = cur.includes(selectedChar.id);
+                              const next = exists ? cur.filter((x) => x !== selectedChar.id) : [...cur, selectedChar.id];
+                              void patchManifest(
+                                { npcMaleCharacterIds: next },
+                                exists
+                                  ? `Đã gỡ "${selectedChar.name}" khỏi nhóm NPC Nam.`
+                                  : `Đã thêm "${selectedChar.name}" vào nhóm NPC Nam.`
+                              );
+                            }}
+                            className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[10px] font-semibold ${
+                              (manifest?.npcMaleCharacterIds || []).includes(selectedChar.id)
+                                ? 'border-sky-400 bg-sky-500/30 text-sky-100'
+                                : 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                            }`}
                           >
-                            <Users className="h-3.5 w-3.5" /> Áp dụng NPC
+                            <Users className="h-3 w-3" /> {(manifest?.npcMaleCharacterIds || []).includes(selectedChar.id) ? '✓ NPC Nam' : '+ NPC Nam'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              const cur = manifest?.npcFemaleCharacterIds || [];
+                              const exists = cur.includes(selectedChar.id);
+                              const next = exists ? cur.filter((x) => x !== selectedChar.id) : [...cur, selectedChar.id];
+                              void patchManifest(
+                                { npcFemaleCharacterIds: next },
+                                exists
+                                  ? `Đã gỡ "${selectedChar.name}" khỏi nhóm NPC Nữ.`
+                                  : `Đã thêm "${selectedChar.name}" vào nhóm NPC Nữ.`
+                              );
+                            }}
+                            className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[10px] font-semibold ${
+                              (manifest?.npcFemaleCharacterIds || []).includes(selectedChar.id)
+                                ? 'border-pink-400 bg-pink-500/30 text-pink-100'
+                                : 'border-pink-500/40 bg-pink-500/15 text-pink-300 hover:bg-pink-500/25'
+                            }`}
+                          >
+                            <Users className="h-3 w-3" /> {(manifest?.npcFemaleCharacterIds || []).includes(selectedChar.id) ? '✓ NPC Nữ' : '+ NPC Nữ'}
                           </button>
                         </div>
                       </div>
                     )}
 
-                    {/* Character Library */}
+                    {/* Character Library with Role Filter */}
                     <div className="space-y-2 rounded-xl border border-white/10 bg-[#121b27] p-3.5">
-                      <div className="text-xs font-semibold text-slate-300">
-                        Thư viện nhân vật ({manifest?.characters.length ?? 0})
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="text-xs font-semibold text-slate-300">
+                          Thư viện ({manifest?.characters.length ?? 0})
+                        </div>
+                        <div className="flex gap-1">
+                          {(
+                            [
+                              ['all', 'Tất cả'],
+                              ['player', 'Player'],
+                              ['npc_male', 'NPC Nam'],
+                              ['npc_female', 'NPC Nữ'],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setRoleFilter(key)}
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                roleFilter === key ? 'bg-amber-500 text-slate-950' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       {!manifest?.characters.length ? (
                         <p className="text-[11px] text-slate-500">Chưa có tệp nhân vật nào được upload.</p>
                       ) : (
                         <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
-                          {manifest.characters.map((ch) => {
-                            const isDefault = manifest.defaultCharacterId === ch.id;
-                            const isNpc = manifest.npcCharacterId === ch.id;
-                            const isSel = selectedChar?.id === ch.id;
-                            return (
-                              <div
-                                key={ch.id}
-                                onClick={() => setSelectedCharId(ch.id)}
-                                className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-2 text-xs ${
-                                  isSel
-                                    ? 'border-amber-400/70 bg-amber-500/10'
-                                    : 'border-white/10 bg-[#0b1118] hover:border-white/25'
-                                }`}
-                              >
-                                <div className="min-w-0">
-                                  <div className="truncate font-semibold text-white">{ch.name}</div>
-                                  <div className="text-[10px] text-slate-400">
-                                    .{ch.format} · {formatBytes(ch.sizeBytes)}
-                                    {isDefault && ' · [Player]'}
-                                    {isNpc && ' · [NPC]'}
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    void handleDeleteAsset(ch.url, ch.name);
-                                  }}
-                                  className="ml-2 rounded p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
-                                  title="Xóa nhân vật"
+                          {manifest.characters
+                            .filter((ch) => {
+                              if (roleFilter === 'all') return true;
+                              if (roleFilter === 'player') return manifest.defaultCharacterId === ch.id || getCharacterEffectiveRole(ch) === 'player';
+                              if (roleFilter === 'npc_male') return (manifest.npcMaleCharacterIds || []).includes(ch.id) || ch.role === 'npc_male';
+                              return (manifest.npcFemaleCharacterIds || []).includes(ch.id) || ch.role === 'npc_female';
+                            })
+                            .map((ch) => {
+                              const isDefault = manifest.defaultCharacterId === ch.id;
+                              const isNpcMale = (manifest.npcMaleCharacterIds || []).includes(ch.id);
+                              const isNpcFemale = (manifest.npcFemaleCharacterIds || []).includes(ch.id);
+                              const isSel = selectedChar?.id === ch.id;
+                              return (
+                                <div
+                                  key={ch.id}
+                                  onClick={() => setSelectedCharId(ch.id)}
+                                  className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-2 text-xs ${
+                                    isSel
+                                      ? 'border-amber-400/70 bg-amber-500/10'
+                                      : 'border-white/10 bg-[#0b1118] hover:border-white/25'
+                                  }`}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            );
-                          })}
+                                  <div className="min-w-0">
+                                    <div className="truncate font-semibold text-white">{ch.name}</div>
+                                    <div className="text-[10px] text-slate-400">
+                                      .{ch.format} · {formatBytes(ch.sizeBytes)} · {ch.gender === 'female' ? 'Nữ' : 'Nam'}
+                                      {isDefault && ' · [Player]'}
+                                      {isNpcMale && ' · [NPC Nam]'}
+                                      {isNpcFemale && ' · [NPC Nữ]'}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      void handleDeleteAsset(ch.url, ch.name);
+                                    }}
+                                    className="ml-2 rounded p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                                    title="Xóa nhân vật"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })}
                         </div>
                       )}
                     </div>
@@ -1520,6 +1615,31 @@ export function MixamoStudioModal({
                     </div>
                   </form>
 
+                  {/* Target Group Selector for Animation Binding */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#121b27] px-3.5 py-2.5 text-xs">
+                    <span className="font-semibold text-slate-300">Gán animation cho nhóm:</span>
+                    {(
+                      [
+                        ['global', 'Mặc định (Player & Chung)'],
+                        ['male', 'Riêng NPC Nam'],
+                        ['female', 'Riêng NPC Nữ'],
+                      ] as const
+                    ).map(([grp, label]) => (
+                      <button
+                        key={grp}
+                        type="button"
+                        onClick={() => setAnimTargetGroup(grp)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                          animTargetGroup === grp
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
                   {/* 18-action binding table */}
                   <div className="overflow-hidden rounded-xl border border-white/10 bg-[#121b27]">
                     <div className="overflow-x-auto">
@@ -1528,13 +1648,18 @@ export function MixamoStudioModal({
                           <tr>
                             <th className="px-3.5 py-2.5">Hành động</th>
                             <th className="px-3 py-2.5">Mức độ</th>
-                            <th className="px-3 py-2.5">File đang gán</th>
+                            <th className="px-3 py-2.5">
+                              File đang gán ({animTargetGroup === 'global' ? 'Mặc định' : animTargetGroup === 'male' ? 'NPC Nam' : 'NPC Nữ'})
+                            </th>
                             <th className="px-3 py-2.5 text-right">Tìm trên Mixamo</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5">
                           {MIXAMO_ACTION_LIST.map((meta) => {
-                            const boundId = manifest?.actionBindings?.[meta.key] || '';
+                            const boundId =
+                              animTargetGroup === 'global'
+                                ? manifest?.actionBindings?.[meta.key] || ''
+                                : manifest?.npcActionBindings?.[animTargetGroup]?.[meta.key] || '';
                             const boundAnim = manifest?.animations.find((a) => a.id === boundId);
                             return (
                               <tr key={meta.key} className="hover:bg-white/[0.02]">
@@ -1552,22 +1677,32 @@ export function MixamoStudioModal({
                                   <div className="flex items-center gap-2">
                                     <select
                                       value={boundId}
-                                      onChange={(e) =>
-                                        patchManifest(
-                                          { actionBindings: { [meta.key]: e.target.value || null } },
-                                          `Đã cập nhật animation cho "${meta.label}".`
-                                        )
-                                      }
+                                      onChange={(e) => {
+                                        const val = e.target.value || null;
+                                        if (animTargetGroup === 'global') {
+                                          void patchManifest(
+                                            { actionBindings: { [meta.key]: val } },
+                                            `Đã cập nhật animation mặc định cho "${meta.label}".`
+                                          );
+                                        } else {
+                                          void patchManifest(
+                                            { npcActionBindings: { [animTargetGroup]: { [meta.key]: val } } },
+                                            `Đã cập nhật animation NPC ${animTargetGroup === 'male' ? 'Nam' : 'Nữ'} cho "${meta.label}".`
+                                          );
+                                        }
+                                      }}
                                       className="max-w-[230px] rounded-md border border-white/15 bg-[#0a0f16] px-2 py-1 text-[11px] text-slate-200"
                                     >
-                                      <option value="">-- Chưa gán --</option>
+                                      <option value="">
+                                        {animTargetGroup === 'global' ? '-- Chưa gán --' : '-- Dùng mặc định --'}
+                                      </option>
                                       {manifest?.animations.map((a) => (
                                         <option key={a.id} value={a.id}>
                                           {a.name} (.{a.format} · {formatBytes(a.sizeBytes)})
                                         </option>
                                       ))}
                                     </select>
-                                    {boundAnim && (
+                                    {boundAnim && animTargetGroup === 'global' && (
                                       <button
                                         type="button"
                                         onClick={() => void handleDeleteAsset(boundAnim.url, boundAnim.name)}

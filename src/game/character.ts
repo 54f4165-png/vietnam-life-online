@@ -29,7 +29,7 @@ export interface CharacterRig {
   setSpeaking: (speaking: boolean) => void;
   showChatBubble: (text: string, durationSec?: number) => void;
   clearChatBubble: () => void;
-  setLod: (level: 'near' | 'far') => void;
+  setLod: (level: 'near' | 'mid' | 'far') => void;
   attachMixamoModel: (
     modelRoot: THREE.Group,
     clips: THREE.AnimationClip[],
@@ -39,11 +39,21 @@ export interface CharacterRig {
     modelRoot: THREE.Group,
     embeddedClips: THREE.AnimationClip[],
     boundClips?: Partial<Record<MixamoActionKey, THREE.AnimationClip>>,
-    opts?: { modelId?: string; scale?: number; heightMeters?: number; rotationY?: number; offsetY?: number }
+    opts?: {
+      modelId?: string;
+      cacheKey?: string;
+      boundClipUrls?: Partial<Record<MixamoActionKey, string>>;
+      scale?: number;
+      heightMeters?: number;
+      rotationY?: number;
+      offsetY?: number;
+      phaseSeed?: number;
+    }
   ) => void;
   triggerMixamoAction: (action: MixamoActionKey, fadeSec?: number) => boolean;
   getModelId: () => string | null;
   getAnimState: () => MixamoActionKey;
+  hasMixamo: () => boolean;
   clearMixamoModel: () => void;
   animate: (params: {
     dt: number;
@@ -52,6 +62,7 @@ export interface CharacterRig {
     maxSpeed: number;
     isGrounded: boolean;
     verticalVel: number;
+    isSprinting?: boolean;
     pose?: CharacterPose;
     forcedAnimState?: MixamoActionKey | null;
   }) => void;
@@ -700,11 +711,20 @@ export function createCharacterRig(
     emoteTimer = emote ? 2.6 : 0;
   };
 
-  const setLod = (level: 'near' | 'far') => {
+  const setLod = (level: 'near' | 'mid' | 'far') => {
     const far = level === 'far';
-    nose.visible = !far;
-    lips.visible = !far;
+    const mid = level === 'mid';
+    nose.visible = level === 'near';
+    lips.visible = level === 'near';
     nameSprite.visible = showLabel && !far;
+    shadowPlane.visible = !far;
+    if (mixamoWrapper) {
+      mixamoWrapper.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.castShadow = castShadow && !far && !mid;
+        }
+      });
+    }
     if (far) {
       micSprite.visible = false;
       clearChatBubble();
@@ -786,6 +806,7 @@ export function createCharacterRig(
     opts
   ) => {
     clearMixamoModel();
+    modelRoot.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(modelRoot);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
@@ -793,18 +814,23 @@ export function createCharacterRig(
     box.getCenter(center);
 
     const targetHeight = opts?.heightMeters ?? (isFemale ? 1.66 : 1.74);
-    const baseScale = targetHeight / Math.max(0.01, size.y);
+    const safeHeight = Number.isFinite(size.y) && size.y > 0.01 ? size.y : 1.74;
+    const baseScale = targetHeight / safeHeight;
     const s = baseScale * (opts?.scale ?? 1);
 
     const wrapper = new THREE.Group();
     // Attach the SkeletonUtils-cloned modelRoot directly to preserve SkinnedMesh bone bindings
     modelRoot.scale.setScalar(s);
-    modelRoot.position.set(-center.x * s, -box.min.y * s + (opts?.offsetY ?? 0), -center.z * s);
+    // Align feet flush with local y=0 (prevents floating or sinking into sidewalks/roads)
+    const minY = Number.isFinite(box.min.y) ? box.min.y : 0;
+    const cx = Number.isFinite(center.x) ? center.x : 0;
+    const cz = Number.isFinite(center.z) ? center.z : 0;
+    modelRoot.position.set(-cx * s, -minY * s + (opts?.offsetY ?? 0), -cz * s);
     modelRoot.rotation.y = opts?.rotationY ?? 0;
     const modelId = opts?.modelId ?? 'mixamo-character';
     modelRoot.traverse((child) => {
       if (child instanceof THREE.Mesh) {
-        child.castShadow = true;
+        child.castShadow = castShadow;
         child.receiveShadow = true;
         child.userData.isCustomGltf = true;
         child.userData.assetId = modelId;
@@ -816,10 +842,10 @@ export function createCharacterRig(
     bodyGroup.visible = false;
     currentModelId = modelId;
 
-    const runtime = new MixamoRuntimeAnimator(modelRoot, embeddedClips);
+    const runtime = new MixamoRuntimeAnimator(modelRoot, embeddedClips, opts?.cacheKey ?? modelId);
     let boundCount = embeddedClips.length;
     for (const [k, clip] of Object.entries(boundClips) as Array<[MixamoActionKey, THREE.AnimationClip | undefined]>) {
-      if (clip && runtime.bindActionClip(k, clip, true)) {
+      if (clip && runtime.bindActionClip(k, clip, true, opts?.boundClipUrls?.[k])) {
         boundCount += 1;
       }
     }
@@ -827,7 +853,8 @@ export function createCharacterRig(
     root.userData.hasMixamo = true;
     root.userData.mixamoModelId = modelId;
     root.userData.mixamoClipCount = Math.max(boundCount, runtime.getAvailableActions().length);
-    runtime.play('idle', 0.12, 1);
+    runtime.play('idle', 0.14, 1);
+    if (opts?.phaseSeed !== undefined) runtime.randomizePhase(opts.phaseSeed);
     currentAnimState = 'idle';
   };
 
@@ -890,6 +917,7 @@ export function createCharacterRig(
 
   const getModelId = () => currentModelId;
   const getAnimState = () => currentAnimState;
+  const hasMixamo = () => Boolean(mixamoRuntime || mixamoController);
 
   const animate: CharacterRig['animate'] = ({
     dt,
@@ -898,6 +926,7 @@ export function createCharacterRig(
     maxSpeed,
     isGrounded,
     verticalVel,
+    isSprinting = false,
     pose = 'locomotion',
     forcedAnimState = null,
   }) => {
@@ -928,6 +957,8 @@ export function createCharacterRig(
     let timeScale = 1;
     if (forcedAnimState) {
       desired = forcedAnimState;
+      if (desired === 'walk') timeScale = THREE.MathUtils.clamp(Math.max(speed, 1.3) / 1.55, 0.78, 1.55);
+      else if (desired === 'run' || desired === 'sprint') timeScale = THREE.MathUtils.clamp(Math.max(speed, 4.2) / 4.6, 0.85, 1.45);
     } else if (pose === 'ride_moto' || pose === 'ride_bike') {
       desired = 'ride';
     } else if (pose === 'sit') {
@@ -942,22 +973,25 @@ export function createCharacterRig(
       desired = manualActionKey;
     } else if (isSpeaking && speed < 0.25) {
       desired = 'talk';
-    } else if (speed > Math.max(5.5, maxSpeed * 0.82)) {
-      desired = 'sprint';
-      timeScale = THREE.MathUtils.clamp(speed / 6.8, 0.85, 1.35);
-    } else if (speed > 2.9) {
+    } else if (isSprinting && speed > 5.2) {
+      desired = speed > Math.max(6.4, maxSpeed * 0.88) ? 'sprint' : 'run';
+      timeScale = THREE.MathUtils.clamp(speed / 5.4, 0.88, 1.4);
+    } else if (speed > 5.6) {
       desired = 'run';
-      timeScale = THREE.MathUtils.clamp(speed / 4.8, 0.8, 1.35);
-    } else if (speed > 0.18) {
+      timeScale = THREE.MathUtils.clamp(speed / 5.2, 0.88, 1.38);
+    } else if (speed > 0.14) {
       desired = 'walk';
-      timeScale = THREE.MathUtils.clamp(speed / 1.9, 0.72, 1.35);
+      // Sync stride speed naturally to world speed (keeps Mixamo foot-slide minimal)
+      timeScale = THREE.MathUtils.clamp(speed / 2.25, 0.72, 1.65);
     }
     currentAnimState = desired;
     root.userData.animState = desired;
 
-    // Drive new 18-action MixamoRuntimeAnimator with crossfade + In-Place foot-slide mitigation
+    // Drive new 18-action MixamoRuntimeAnimator with smooth crossfade + In-Place foot-slide mitigation
     if (mixamoRuntime && mixamoWrapper) {
-      mixamoRuntime.play(desired, 0.18, timeScale);
+      const fadeSec =
+        desired === 'idle' ? 0.26 : desired === 'run' || desired === 'sprint' ? 0.22 : 0.24;
+      mixamoRuntime.play(desired, fadeSec, timeScale);
       mixamoRuntime.update(dt);
       return;
     }
@@ -1119,6 +1153,7 @@ export function createCharacterRig(
     triggerMixamoAction,
     getModelId,
     getAnimState,
+    hasMixamo,
     clearMixamoModel,
     animate,
   };
