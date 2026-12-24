@@ -102,7 +102,8 @@ export function createTextureLibrary(maxAnisotropy: number): TextureLibrary {
     repeatX: number,
     repeatY: number,
     fallback: THREE.Texture,
-    alwaysRepeat = true
+    alwaysRepeat = true,
+    preferredBase?: string
   ): PbrMapSet => {
     const set: PbrMapSet = { map: fallback };
     let pending = 4;
@@ -120,7 +121,7 @@ export function createTextureLibrary(maxAnisotropy: number): TextureLibrary {
       assign: (t: THREE.Texture) => void
     ) => {
       const url = `/assets/textures/${folder}/${file}`;
-      void fetchAssetBlobQueued(url, priority).then((blob) => {
+      void (async () => (preferredBase ? await fetchAssetBlobQueued(`${preferredBase}/${file}`, priority) : null) ?? await fetchAssetBlobQueued(url, priority))().then((blob) => {
         if (!blob) {
           done();
           return;
@@ -496,7 +497,7 @@ export function createTextureLibrary(maxAnisotropy: number): TextureLibrary {
 
   // Load real 1K CC0 Poly Haven PBR texture sets (1:1 world-meter UV tiling for roads/slabs/plazas)
   const pbr = {
-    asphalt: loadPbrSet('asphalt', 1, 1, asphaltFallback, true),
+    asphalt: loadPbrSet('asphalt', 1, 1, asphaltFallback, true, '/assets/realistic-city'),
     sidewalk: loadPbrSet('sidewalk', 1, 1, sidewalkFallback, true),
     brickPavement: loadPbrSet('roads/brick_pavement', 1, 1, parkPathFallback, true),
     plaster: loadPbrSet('plaster', 2, 2, plasterFallback, true),

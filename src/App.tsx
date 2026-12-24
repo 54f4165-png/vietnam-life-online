@@ -736,7 +736,7 @@ export default function App() {
         <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-gradient-to-t from-[#0c131a]/88 via-[#0c131a]/48 to-[#0c131a]/42 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0f1720]/94 p-5 shadow-2xl sm:p-6">
             <p className="text-[11px] font-semibold tracking-wider text-[#e5a93c] uppercase">
-              V0.4.8 · REALISTIC VIETNAM CITY
+              V0.4.9 · REAL ASSET PACK
             </p>
             <h1
               className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl"

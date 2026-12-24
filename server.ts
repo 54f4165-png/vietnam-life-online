@@ -1544,7 +1544,7 @@ async function startServer() {
     const okStatus = probe.persistentStorageStatus !== 'error';
     res.json({
       ok: true,
-      version: '0.4.8-realistic-vietnam-city',
+      version: '0.4.9-real-asset-pack',
       nodeEnv: process.env.NODE_ENV || 'development',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,

@@ -81,3 +81,18 @@ Sau khi tải về, bạn chỉ cần mở **Điện thoại → Cài đặt →
 - **Sửa lỗi texture mặt đường bị giống sàn gỗ**: Chuyển `pbr.asphalt`, `pbr.sidewalk`, `pbr.brickPavement` sang `RepeatWrapping` 1:1 và scale UV theo mét thực (`applyPlanarWorldUV` / `applyTopFaceBoxUV`, sao chép `uv1` cho `aoMap` của `three@0.188.0`).
 - **Khu phố mẫu ~50m Phố Lê Lợi**: Nâng cấp chi tiết nhà ống (tủ điện/ống luồn dây, tay đỡ mái tôn, cửa chớp gỗ, lan can biến thể, biển vẫy phát sáng đêm, bồn nước/ăng-ten/năng lượng mặt trời), bổ sung **Tạp hóa Chú Ba** & **Cơm bình dân Cô Lan**, nâng cấp **Chung Cư Hoa Sen** (hốc ban công, sảnh đón, thang máy mái, điều hòa), thêm `InstancedMesh` song chắn rác, đinh phản quang & bó vỉa sơn đỏ trắng tại ngã tư.
 - **CITY ASSET STUDIO (`F10`)**: Thư mục `public/assets/city/{buildings,shops,props,vehicles,textures,config}/` với API upload nhị phân phân đoạn 4 MB (tối đa 100 MB) có xác thực quản trị (`/api/city/*`) để bạn chủ động tải lên model nhà Việt Nam, cửa hàng, xe cộ và đạo cụ từ Sketchfab/ambientCG. Các tòa nhà mặc định hiện vẫn dùng kiến trúc procedural phủ PBR CC0 thật (chưa có model `.glb` nhà ống Việt Nam đóng gói sẵn).
+
+
+## 6. V0.4.9 — Real Asset Pack
+
+Tài nguyên mới đã tải từ trang nguồn công khai, kiểm tra chữ ký GLB/JPEG và đóng gói trực tiếp. Các mô hình Mint là tài nguyên 3D do nền tảng tạo/cung cấp; không tuyên bố là bản quét nhà/xe có thật. Giấy phép CC0 được công bố trên từng trang.
+
+| Tài nguyên | Nguồn | Giấy phép | Ứng dụng |
+| --- | --- | --- | --- |
+| `vietnamese-tube-house.glb` | [Mint (Vietnamese Tube House)](https://mint.gg/free-3d-models/vietnamese-tube-house) | CC0 | Nhà ống dân cư |
+| `vietnamese-country-house.glb` | [Mint (Vietnamese Country House)](https://mint.gg/free-3d-models/vietnamese-country-house) | CC0 | Nhà ngói Việt Nam |
+| `silver-sedan-drivable.glb` | [Mint (Silver Sedan Car (drivable))](https://mint.gg/free-3d-models/silver-sedan-car) | CC0 | Sedan người chơi và xe lưu thông |
+| `modern-commuter-scooter.glb` | [Mint (Modern Commuter Scooter)](https://mint.gg/free-3d-models/modern-commuter-scooter) | CC0 | Xe tay ga đỗ trang trí |
+| 4 map Clean Asphalt (diff, nor, rough, ao), 2048² | [Poly Haven](https://polyhaven.com/a/clean_asphalt) — Dimitrios Savva | CC0 | Đường nhựa PBR, 2.1 mét/tile |
+
+Tệp và SHA-256: `public/assets/realistic-city/SOURCES.json`. Giữ mô hình dự phòng nhà và sedan, không đổi cửa hàng có thể vào, dữ liệu Mixamo, quyền quản trị hay máy chủ lưu trữ. Scooter là mesh tĩnh, chưa có rig bánh xe độc lập nên chỉ làm đạo cụ.

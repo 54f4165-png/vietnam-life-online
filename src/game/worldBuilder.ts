@@ -9,6 +9,8 @@ import type { TextureLibrary } from './textures';
 import { createCharacterRig, type CharacterRig } from './character';
 import { createVehicleMesh, type DrivableVehicle } from './vehicles';
 import { gameAssetLoader } from './assetLoader';
+import { assetManager } from './assetManager';
+import { REAL_CITY_MODELS, SEDAN_WHEELS, fitCityModel } from './realCityAssets';
 import { CityDetailBatch, addUrbanFacade, buildPalmCrownGeometry, trafficSignalAt, advanceTraffic, type FacadePalette } from './cityRealism';
 
 export interface CollectibleRuntime {
@@ -401,7 +403,7 @@ export function buildVietnameseNeighborhood(
   // East-West Roads: Phố Lê Lợi (z ∈ [-5,5]), Đường Trần Hưng Đạo (z ∈ [39,47])
   // 1:1 physical-meter UVs (tileMeters = 4.2) eliminate horizontal stretching completely
   const addEWRoad = (cz: number, width: number, y: number) => {
-    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(260, width), 260, width, 4.2);
+    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(260, width), 260, width, 2.1);
     const r = new THREE.Mesh(geo, asphaltMat);
     r.rotation.x = -Math.PI / 2;
     r.position.set(0, y, cz);
@@ -420,7 +422,7 @@ export function buildVietnameseNeighborhood(
 
   // North-South Roads: Nguyễn Huệ (x ∈ [-4.5,4.5]), Hai Bà Trưng (x ∈ [-47,-39]), Pasteur (x ∈ [39,47])
   const addNSRoad = (cx: number, width: number, y: number) => {
-    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(width, 260), width, 260, 4.2);
+    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(width, 260), width, 260, 2.1);
     const r = new THREE.Mesh(geo, asphaltMat);
     r.rotation.x = -Math.PI / 2;
     r.position.set(cx, y, 0);
@@ -884,14 +886,37 @@ export function buildVietnameseNeighborhood(
     roofLip.rotation.x = 0.28;
     g.add(roofCap, roofLip);
 
-    // Keep the original detailed shopfront and add framed windows on the other three sides.
+    // Keep signed/interactive storefronts. Unsigned buildings have switchable local fallback facades.
+    const residentialDetails = opts.sign ? cityDetails : new CityDetailBatch();
+    const residentialFallbackDetails = new THREE.Group();
     const rot = opts.facing === 'east' || opts.facing === 'west';
     const frontFace = opts.facing === 'north' ? 2 : opts.facing === 'east' ? 1 : opts.facing === 'west' ? 3 : 0;
     for (const face of [0, 1, 2, 3] as const) {
       if (face === frontFace || opts.floors < 2) continue;
-      addUrbanFacade(cityDetails, cityFacade, { x: opts.x, z: opts.z, base: SIDEWALK_Y + floorH, width: rot ? opts.d : opts.w, depth: rot ? opts.w : opts.d, floors: opts.floors - 1, floorHeight: floorH, face, seed: Math.abs(hash) % 31 });
+      addUrbanFacade(residentialDetails, cityFacade, { x: opts.x, z: opts.z, base: SIDEWALK_Y + floorH, width: rot ? opts.d : opts.w, depth: rot ? opts.w : opts.d, floors: opts.floors - 1, floorHeight: floorH, face, seed: Math.abs(hash) % 31 });
     }
     scene.add(g);
+    if (!opts.sign) {
+      residentialDetails.flush(residentialFallbackDetails, 'Residential fallback facade');
+      scene.add(residentialFallbackDetails);
+      void assetManager.loadModel(REAL_CITY_MODELS.tubeHouse).then(bundle => {
+        if (!bundle || !g.parent) return;
+        const row = new THREE.Group();
+        const count = opts.w > 8 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          const house = fitCityModel(bundle.root, opts.w / count - 0.08, totalH, opts.d, !isSoftwareGl);
+          if (!house) return;
+          house.position.x = (i + 0.5) * opts.w / count - opts.w / 2;
+          row.add(house);
+        }
+        row.position.copy(g.position);
+        row.rotation.copy(g.rotation);
+        row.name = 'Vietnamese tube house • GLB';
+        scene.add(row);
+        g.visible = false;
+        residentialFallbackDetails.visible = false;
+      }).catch(() => { /* keep complete procedural fallback */ });
+    }
     addBoxCollider(opts.id, opts.x, opts.z, rot ? opts.d : opts.w, rot ? opts.w : opts.d, totalH);
     minimapBuildings.push({
       id: opts.id,
@@ -1234,12 +1259,35 @@ export function buildVietnameseNeighborhood(
   addTubeHouse({ id: 'pho-bac', x: -18, z: -32, w: 10.5, d: 10, floors: 3, wallColor: '#e2b969', facing: 'north', awningColors: ['#b91c1c', '#f8fafc'], sign: { title: 'PHỞ BẮC GIA TRUYỀN', subtitle: 'Nước dùng xương ninh 12 giờ', bg: '#7f1d1d', text: '#fde68a', accent: '#f59e0b' } });
   addTubeHouse({ id: 'tra-sua', x: 18, z: -32, w: 10.5, d: 10, floors: 3, wallColor: '#a8c6b8', facing: 'north', awningColors: ['#0f766e', '#fefce8'], sign: { title: 'TRÀ SỮA NHÀ MÌNH', subtitle: 'Ô long & Trân châu đường đen', bg: '#115e59', text: '#ffffff', accent: '#fde68a' } });
   addTubeHouse({ id: 'an-khang', x: -32, z: -32, w: 10, d: 10, floors: 4, wallColor: '#d8e3ea', facing: 'north', awningColors: ['#1d4ed8', '#f8fafc'], sign: { title: 'HIỆU THUỐC AN KHANG', subtitle: 'Tư vấn tận tâm mỗi ngày', bg: '#1e3a8a', text: '#ffffff', accent: '#7dd3fc' } });
+  addTubeHouse({ id: 'nha-ong-nguyen-hue', x: 9, z: -32, w: 7, d: 7, floors: 3, wallColor: '#d8c2aa', facing: 'west' });
   addTubeHouse({ id: 'nha-ne-bg', x: 32, z: -32, w: 10, d: 10, floors: 5, wallColor: '#d8a894', facing: 'north' });
   // Outer west & east avenue houses
   addTubeHouse({ id: 'west-1', x: -56, z: -16, w: 10, d: 12, floors: 4, wallColor: '#dfd1b8', facing: 'south' });
   addTubeHouse({ id: 'west-2', x: -56, z: 18, w: 10, d: 12, floors: 3, wallColor: '#bcc9cf', facing: 'east' });
   addTubeHouse({ id: 'east-1', x: 56, z: -16, w: 10, d: 12, floors: 4, wallColor: '#d4c3b8', facing: 'south' });
   addTubeHouse({ id: 'east-2', x: 56, z: 18, w: 10, d: 12, floors: 5, wallColor: '#c3cfbd', facing: 'west' });
+
+  // Low-rise traditional house on the southeast residential plot (not a walk-in shop).
+  // Add collider only when the actual visual is available.
+  void assetManager.loadModel(REAL_CITY_MODELS.countryHouse).then(bundle => {
+    if (!bundle) return;
+    const house = fitCityModel(bundle.root, 8, 4.8, 5.2, !isSoftwareGl);
+    if (!house) return;
+    house.name = 'Nhà ngói Việt Nam • GLB';
+    house.position.set(33.5, SIDEWALK_Y, 32);
+    scene.add(house);
+    addBoxCollider('nha-ngoi-viet-nam', 33.5, 32, 8, 5.2, 4.8);
+  }).catch(() => {});
+  // Real static scooter on the repair shop's forecourt, away from road & doorway.
+  void assetManager.loadModel(REAL_CITY_MODELS.scooter).then(bundle => {
+    if (!bundle) return;
+    const scooter = fitCityModel(bundle.root, 0.87, 1.30, 1.9, !isSoftwareGl);
+    if (!scooter) return;
+    scooter.position.set(31.5, SIDEWALK_Y, 9.8);
+    scooter.name = 'Xe tay ga đỗ • GLB';
+    scene.add(scooter);
+    addBoxCollider('parked-glb-scooter', 31.5, 9.8, 0.91, 1.94, 1.3);
+  }).catch(() => {});
 
   // =========================================================================
   // 7. CÔNG VIÊN HOA PHƯỢNG, HỒ NƯỚC & XE BÁNH MÌ CÔ BA (SW)
@@ -2249,6 +2297,24 @@ export function buildVietnameseNeighborhood(
     };
     vehicles.push(v);
     if (v.isTrafficNpc) trafficCruise.set(v.id, v.speed);
+    if (v.type === 'car') {
+      const fallbackChildren = Array.from(built.group.children);
+      void assetManager.loadModel(REAL_CITY_MODELS.sedan).then(bundle => {
+        if (!bundle || !v.group.parent) return;
+        const car = fitCityModel(bundle.root, v.halfWidth * 2, 1.56, v.halfLength * 2, !isSoftwareGl);
+        if (!car) return;
+        const wheels = SEDAN_WHEELS.map(name => car.getObjectByName(name));
+        if (wheels.some(w => !w)) return;
+        // Keep active emissive lamp meshes and existing gameplay bounds, controls and seat.
+        for (const child of fallbackChildren) {
+          const mat = child instanceof THREE.Mesh ? child.material : undefined;
+          child.visible = !!mat && !Array.isArray(mat) && (v.headlightMats.includes(mat) || v.taillightMats.includes(mat));
+        }
+        v.wheels = wheels as THREE.Object3D[];
+        car.name = 'Silver sedan • separate rotating wheels';
+        v.group.add(car);
+      }).catch(() => { /* original drivable sedan remains available */ });
+    }
   };
 
   // Player-drivable parked vehicles
