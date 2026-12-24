@@ -371,6 +371,17 @@ export function createVehicleMesh(
     frameTube(new THREE.Vector3(0, 0.37, -0.05), new THREE.Vector3(0, 0.81, 0.42));
     frameTube(new THREE.Vector3(0, 0.34, 0.58), new THREE.Vector3(0, 1.04, 0.42));
 
+    // Fixed crank and pedal surfaces aligned to the two rider IK foot anchors.
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.30, 8), chromeMat);
+    axle.rotation.z = Math.PI / 2;
+    axle.position.set(0, 0.37, -0.05);
+    group.add(axle);
+    for (const side of [-1, 1]) {
+      const pedal = shadow(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.026, 0.14), trimMat));
+      pedal.position.set(side * 0.14, 0.37, 0.015);
+      group.add(pedal);
+    }
+
     // Rear luggage rack
     const rack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.025, 0.42), chromeMat);
     rack.position.set(0, 0.72, -0.58);
