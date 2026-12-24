@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MixamoActionKey } from './types';
-import { retargetMixamoClip, type MixamoRuntimeAnimator } from './mixamoEngine';
+import { retargetMixamoClip, registerMixamoClipSource, stripBonePrefix, type MixamoRuntimeAnimator } from './mixamoEngine';
 
 type XYZ = [number, number, number];
 type Joint = 'leftarm'|'rightarm'|'leftforearm'|'rightforearm'|'leftupleg'|'rightupleg'|'leftleg'|'rightleg'|'spine'|'head';
@@ -59,9 +59,9 @@ export function sampleAvatarPose(key: MixamoActionKey, phase: number): Pose {
 export function bindLocalFallbacks(runtime: MixamoRuntimeAnimator, root: THREE.Object3D, rawIdle: THREE.AnimationClip | undefined, idleTag = ''): MixamoActionKey[] {
   if (!rawIdle) return [];
   const idle = retargetMixamoClip(rawIdle, root, true);
-  const boneKey = (name: string) => name.replace(/^mixamorig:?/i,'').replace(/^armature\|/i,'').toLowerCase();
+  const boneKey = (name: string) => stripBonePrefix(name).toLowerCase();
   const bones = new Map<string, THREE.Bone>();
-  root.traverse(o => { if (o instanceof THREE.Bone) bones.set(boneKey(o.name),o); });
+  root.traverse(o => { if (o instanceof THREE.Bone && !bones.has(boneKey(o.name))) bones.set(boneKey(o.name),o); });
   const idleRot = new Map<string, THREE.Quaternion>();
   for (const t of idle.tracks) {
     if (t.name.endsWith('.quaternion') && t.values.length >= 4) idleRot.set(t.name.slice(0,-11), new THREE.Quaternion().fromArray(t.values).normalize());
@@ -98,7 +98,9 @@ export function bindLocalFallbacks(runtime: MixamoRuntimeAnimator, root: THREE.O
     for (const t of idle.tracks) if (t.name.endsWith('.position') && t.values.length>=3) {
       tracks.push(new THREE.VectorKeyframeTrack(t.name,[0,duration],[...t.values.slice(0,3),...t.values.slice(0,3)]));
     }
-    if (runtime.bindActionClip(key,new THREE.AnimationClip('VLO-original-'+key,duration,tracks),true,'vlo047:'+idleTag)) sources.push(key);
+    const generated = new THREE.AnimationClip('VLO-original-'+key,duration,tracks);
+    registerMixamoClipSource(root, [generated]);
+    if (runtime.bindActionClip(key,generated,true,'vlo047-grounded:'+idleTag)) sources.push(key);
   }
   return sources;
 }
