@@ -61,6 +61,7 @@ import { ExpandedMapModal, Minimap } from './components/Minimap';
 import { ShopModal } from './components/ShopModal';
 import { InventoryModal } from './components/InventoryModal';
 import { ProfileModal } from './components/ProfileModal';
+import { CharacterPickerModal, CharacterActionsModal } from './components/CharacterActionModal';
 import { PhoneModal } from './components/PhoneModal';
 import { DialogueModal } from './components/DialogueModal';
 import { ChatPanel } from './components/ChatPanel';
@@ -180,7 +181,7 @@ export default function App() {
   const [activeShop, setActiveShop] = useState<ShopId | null>(null);
   const [activeDialogue, setActiveDialogue] = useState<NpcDialogue | null>(null);
   const [activeModal, setActiveModal] = useState<
-    'inventory' | 'profile' | 'phone' | 'map' | 'multiplayer' | 'voice' | 'assets' | 'debugger' | 'mixamo' | 'city' | null
+    'inventory' | 'profile' | 'phone' | 'map' | 'multiplayer' | 'voice' | 'assets' | 'debugger' | 'mixamo' | 'city' | 'characters' | 'actions' | null
   >(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [dockMenu, setDockMenu] = useState<'time' | null>(null);
@@ -468,6 +469,9 @@ export default function App() {
         setChatFocusNonce((n) => n + 1);
       } else if (e.code === 'KeyH' && started && !anyOverlayOpen) {
         setDockCollapsed((prev) => !prev);
+      } else if (e.code === 'KeyB' && started && !activeShop && !activeDialogue && !activeRemoteMenu) {
+        setDockMenu(null);
+        setActiveModal((prev) => prev === 'actions' ? null : 'actions');
       } else if (e.code === 'KeyI' && started && !activeShop && !activeDialogue && !activeRemoteMenu) {
         setDockMenu(null);
         setActiveModal((prev) => (prev === 'inventory' ? null : 'inventory'));
@@ -725,7 +729,7 @@ export default function App() {
         <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-gradient-to-t from-[#0c131a]/88 via-[#0c131a]/48 to-[#0c131a]/42 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0f1720]/94 p-5 shadow-2xl sm:p-6">
             <p className="text-[11px] font-semibold tracking-wider text-[#e5a93c] uppercase">
-              V0.4.5.3 · PERSISTENT MIXAMO ASSET STORAGE
+              V0.4.6 · CHARACTER & ACTIONS
             </p>
             <h1
               className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl"
@@ -1058,6 +1062,8 @@ export default function App() {
                 <strong>{pendingRequests[0].fromName}</strong> gửi lời mời{' '}
                 {pendingRequests[0].kind === 'handshake'
                   ? 'bắt tay'
+                  : pendingRequests[0].kind === 'hug'
+                    ? 'ôm'
                   : pendingRequests[0].kind === 'friend'
                     ? 'kết bạn'
                     : pendingRequests[0].kind === 'walk'
@@ -1390,6 +1396,7 @@ export default function App() {
                   <User className="h-4 w-4 text-[#e5a93c]" />
                   <span className="hidden lg:inline">Nhân vật</span>
                 </button>
+                <button type="button" onClick={() => { setDockMenu(null); setActiveShop(null); setActiveDialogue(null); setActiveModal('actions'); }} title="Hành động (B)" className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-100 hover:bg-white/10"><span className="font-bold text-[#e5a93c]">B</span><span>Hành động</span></button>
 
                 <button
                   type="button"
@@ -1587,8 +1594,21 @@ export default function App() {
         <ProfileModal
           save={save}
           onUpdateAppearance={handleUpdateAppearance}
+          onOpenCharacterPicker={() => setActiveModal('characters')}
           onClose={() => setActiveModal(null)}
         />
+      )}
+
+      {activeModal === 'characters' && (
+        <CharacterPickerModal currentId={engineRef.current?.getSelectedMixamoCharacterId() ?? null}
+          onChoose={(id) => engineRef.current?.selectMixamoCharacter(id) ?? Promise.resolve(false)}
+          onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === 'actions' && (
+        <CharacterActionsModal actions={engineRef.current?.getAvailableMixamoActions() ?? []}
+          onAction={(action) => engineRef.current?.triggerLocalMixamoAction(action) ?? false}
+          onCancel={() => engineRef.current?.cancelLocalMixamoAction()}
+          onClose={() => setActiveModal(null)} />
       )}
 
       {/* Smartphone Modal */}

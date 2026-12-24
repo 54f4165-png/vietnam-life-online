@@ -28,9 +28,9 @@ type Gender = 'male' | 'female';
 type HairStyle = 'short' | 'parted' | 'long' | 'ponytail' | 'bun';
 type VehicleType = 'motorbike' | 'bicycle' | 'car';
 type TimeMode = 'auto' | 'dawn' | 'morning' | 'noon' | 'sunset' | 'night';
-type PlayerEmote = 'wave' | 'greet' | 'handshake';
+type PlayerEmote = 'wave' | 'greet' | 'handshake' | 'hug';
 type ChatChannel = 'global' | 'local' | 'private' | 'party';
-type SocialRequestKind = 'handshake' | 'friend' | 'walk' | 'party';
+type SocialRequestKind = 'handshake' | 'hug' | 'friend' | 'walk' | 'party';
 
 interface PlayerAppearance {
   displayName: string;
@@ -143,13 +143,14 @@ const INITIAL_VEHICLES: Record<string, SharedVehicleState> = {
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const HAIR_STYLES = new Set<HairStyle>(['short', 'parted', 'long', 'ponytail', 'bun']);
 const TIME_MODES = new Set<TimeMode>(['auto', 'dawn', 'morning', 'noon', 'sunset', 'night']);
-const EMOTES = new Set<PlayerEmote>(['wave', 'greet', 'handshake']);
+const EMOTES = new Set<PlayerEmote>(['wave', 'greet']);
 const CHAT_CHANNELS = new Set<ChatChannel>(['global', 'local', 'private', 'party']);
-const REQUEST_KINDS = new Set<SocialRequestKind>(['handshake', 'friend', 'walk', 'party']);
+const REQUEST_KINDS = new Set<SocialRequestKind>(['handshake', 'hug', 'friend', 'walk', 'party']);
 const MIXAMO_ACTION_KEYS = new Set<string>([
   'idle', 'walk', 'run', 'sprint', 'jump', 'sit', 'standUp',
   'wave', 'talk', 'laugh', 'dance', 'clap', 'drink', 'eat',
   'phone', 'handshake', 'drive', 'ride',
+  'crouch', 'walkBackward', 'climb', 'hug', 'greet', 'point', 'sad', 'cry', 'angry', 'scared', 'celebrate', 'sleep', 'selfie', 'sweep', 'mountBike', 'dismountBike', 'enterCar', 'exitCar', 'punch', 'kick', 'pushUp', 'exercise',
 ]);
 
 // Basic Vietnamese/English profanity mask (lightweight, non-exhaustive)
@@ -407,6 +408,7 @@ async function startServer() {
   }
   const socketToPlayer = new Map<string, PlayerState>();
   const pendingRequests = new Map<string, PendingSocialRequest>();
+  const modelValidationTimes = new WeakMap<PlayerState, number>();
 
   const getPublicServerList = () =>
     PUBLIC_SERVERS.map((srv) => {
@@ -1542,7 +1544,7 @@ async function startServer() {
     const okStatus = probe.persistentStorageStatus !== 'error';
     res.json({
       ok: true,
-      version: '0.4.5.3-persistent-mixamo-asset-storage',
+      version: '0.4.6-character-actions',
       nodeEnv: process.env.NODE_ENV || 'development',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,
@@ -2935,10 +2937,22 @@ async function startServer() {
       player.isGrounded = data.isGrounded !== false;
       player.isSitting = Boolean(data.isSitting);
       if ('modelId' in data) {
-        player.modelId = typeof data.modelId === 'string' ? sanitizeText(data.modelId, 60) || null : null;
+        const requestedModel = typeof data.modelId === 'string' ? sanitizeText(data.modelId, 60) || null : null;
+        if (requestedModel !== player.modelId) {
+          if (requestedModel === null || requestedModel === 'legacy-mixamo') {
+            player.modelId = requestedModel;
+          } else if (now - (modelValidationTimes.get(player) ?? 0) >= 750) {
+            modelValidationTimes.set(player, now);
+            const registry = readMixamoManifest();
+            const chars = Array.isArray(registry.characters) ? registry.characters as Record<string, unknown>[] : [];
+            const entry = chars.find((c) => c && c.id === requestedModel && (!c.role || c.role === 'player' || c.role === 'all'));
+            if (entry && fileExistsForUrl(entry.url)) player.modelId = requestedModel;
+          }
+        }
       }
       if (typeof data.animState === 'string' && MIXAMO_ACTION_KEYS.has(data.animState)) {
-        player.animState = data.animState;
+        const paired = data.animState === 'handshake' || data.animState === 'hug';
+        player.animState = paired && (player.emote !== data.animState || now - player.emoteAt > 5000) ? 'idle' : data.animState;
       }
       player.updatedAt = now;
       player.lastValidatedAt = now;
@@ -3320,9 +3334,18 @@ async function startServer() {
         reply({ ok: false, error: 'Không tìm thấy người chơi này trong phòng.' });
         return;
       }
-      if (target.blockedIds.has(sender.id)) {
+      if (target.blockedIds.has(sender.id) || sender.blockedIds.has(target.id)) {
         reply({ ok: false, error: 'Không thể gửi lời mời tới người chơi này.' });
         return;
+      }
+      if ((kind === 'handshake' || kind === 'hug') && Math.hypot(sender.x - target.x, sender.z - target.z) > 4.2) {
+        reply({ ok: false, error: 'Hãy đến gần người chơi trước khi tương tác.' }); return;
+      }
+      if ([...pendingRequests.values()].some((r) => r.fromId === sender.id && r.toId === target.id && r.kind === kind && Date.now() - r.createdAt < 60000)) {
+        reply({ ok: false, error: 'Bạn đã gửi lời mời này.' }); return;
+      }
+      if ([...pendingRequests.values()].filter((r) => r.fromId === sender.id).length >= 4) {
+        reply({ ok: false, error: 'Bạn có quá nhiều lời mời đang chờ.' }); return;
       }
       const req: PendingSocialRequest = {
         id: `req-${crypto.randomUUID().slice(0, 10)}`,
@@ -3358,7 +3381,7 @@ async function startServer() {
       const room = rooms.get(req.roomId);
       if (!room) return;
       const sender = room.players.get(req.fromId);
-      if (!sender) return;
+      if (!sender || target.roomId !== req.roomId || Date.now() - req.createdAt > 60000 || target.blockedIds.has(sender.id) || sender.blockedIds.has(target.id)) return;
 
       if (!accept) {
         io.to(sender.socketId).emit('social:feedback', {
@@ -3368,16 +3391,21 @@ async function startServer() {
         return;
       }
 
-      if (req.kind === 'handshake') {
+      if (req.kind === 'handshake' || req.kind === 'hug') {
+        if (Math.hypot(sender.x - target.x, sender.z - target.z) > 4.2) {
+          io.to(sender.socketId).emit('social:feedback', { text: 'Hai người chơi đã ở quá xa nhau.', tone: 'neutral' }); return;
+        }
         const now = Date.now();
-        sender.emote = 'handshake';
+        const action = req.kind;
+        const label = action === 'hug' ? 'ôm' : 'bắt tay';
+        sender.emote = action;
         sender.emoteAt = now;
-        target.emote = 'handshake';
+        target.emote = action;
         target.emoteAt = now;
-        io.to(room.id).emit('player:emote', { id: sender.id, displayName: sender.displayName, emote: 'handshake', emoteAt: now });
-        io.to(room.id).emit('player:emote', { id: target.id, displayName: target.displayName, emote: 'handshake', emoteAt: now });
-        io.to(sender.socketId).emit('social:feedback', { text: `Bạn và ${target.displayName} đã bắt tay nhau!`, tone: 'success' });
-        io.to(target.socketId).emit('social:feedback', { text: `Bạn và ${sender.displayName} đã bắt tay nhau!`, tone: 'success' });
+        io.to(room.id).emit('player:emote', { id: sender.id, displayName: sender.displayName, emote: action, emoteAt: now });
+        io.to(room.id).emit('player:emote', { id: target.id, displayName: target.displayName, emote: action, emoteAt: now });
+        io.to(sender.socketId).emit('social:feedback', { text: `Bạn và ${target.displayName} đã đồng ý ${label}.`, tone: 'success' });
+        io.to(target.socketId).emit('social:feedback', { text: `Bạn và ${sender.displayName} đã đồng ý ${label}.`, tone: 'success' });
       } else if (req.kind === 'friend') {
         io.to(sender.socketId).emit('friend:added', { id: target.id, displayName: target.displayName, online: true, roomId: room.id });
         io.to(target.socketId).emit('friend:added', { id: sender.id, displayName: sender.displayName, online: true, roomId: room.id });

@@ -18,23 +18,45 @@ export interface MixamoActionMeta {
 
 export const MIXAMO_ACTION_LIST: MixamoActionMeta[] = [
   { key: 'idle', label: 'Idle · Đứng yên', priority: 1, loop: true, inPlaceRecommended: true, pattern: /idle|breath|stand(?!.*up)/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Idle&type=Motion%2CMotionPack' },
-  { key: 'walk', label: 'Walking · Đi bộ', priority: 1, loop: true, inPlaceRecommended: true, pattern: /walk/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Walking&type=Motion%2CMotionPack' },
-  { key: 'run', label: 'Running · Chạy', priority: 1, loop: true, inPlaceRecommended: true, pattern: /\brun\b|jog/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Running&type=Motion%2CMotionPack' },
+  { key: 'walk', label: 'Walking · Đi bộ', priority: 1, loop: true, inPlaceRecommended: true, pattern: /^(?!.*back).*walk/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Walking&type=Motion%2CMotionPack' },
+  { key: 'run', label: 'Running · Chạy', priority: 1, loop: true, inPlaceRecommended: true, pattern: /^(?!.*(?:sprint|fast)).*(run|jog)/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Running&type=Motion%2CMotionPack' },
   { key: 'sprint', label: 'Sprinting · Chạy nhanh', priority: 2, loop: true, inPlaceRecommended: true, pattern: /sprint|fast[\s_-]*run/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Fast+Run&type=Motion%2CMotionPack' },
   { key: 'jump', label: 'Jumping · Nhảy', priority: 2, loop: false, inPlaceRecommended: true, pattern: /jump|leap/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Jump&type=Motion%2CMotionPack' },
-  { key: 'sit', label: 'Sitting · Ngồi', priority: 2, loop: true, inPlaceRecommended: true, pattern: /sit|chair/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Sitting+Idle&type=Motion%2CMotionPack' },
+  { key: 'sit', label: 'Sitting · Ngồi', priority: 2, loop: true, inPlaceRecommended: true, pattern: /^(?!.*(?:stand|motor|bike|car)).*(sit|chair)/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Sitting+Idle&type=Motion%2CMotionPack' },
   { key: 'standUp', label: 'Standing Up · Đứng dậy', priority: 2, loop: false, inPlaceRecommended: true, pattern: /stand[\s_-]*up|get[\s_-]*up/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Stand+Up&type=Motion%2CMotionPack' },
-  { key: 'wave', label: 'Waving · Vẫy tay', priority: 2, loop: false, inPlaceRecommended: true, pattern: /wave|hello|greet/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Waving&type=Motion%2CMotionPack' },
+  { key: 'wave', label: 'Waving · Vẫy tay', priority: 2, loop: false, inPlaceRecommended: true, pattern: /wave|hello/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Waving&type=Motion%2CMotionPack' },
   { key: 'talk', label: 'Talking · Trò chuyện', priority: 2, loop: true, inPlaceRecommended: true, pattern: /talk|speak|converse|chat/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Talking&type=Motion%2CMotionPack' },
   { key: 'laugh', label: 'Laughing · Cười', priority: 2, loop: false, inPlaceRecommended: true, pattern: /laugh|lol/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Laughing&type=Motion%2CMotionPack' },
   { key: 'dance', label: 'Dancing · Nhảy múa', priority: 2, loop: true, inPlaceRecommended: true, pattern: /dance|hip[\s_-]*hop|salsa|groove/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Hip+Hop+Dancing&type=Motion%2CMotionPack' },
   { key: 'clap', label: 'Clapping · Vỗ tay', priority: 2, loop: false, inPlaceRecommended: true, pattern: /clap|applaud/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Clapping&type=Motion%2CMotionPack' },
   { key: 'drink', label: 'Drinking · Uống nước', priority: 2, loop: false, inPlaceRecommended: true, pattern: /drink|sip|coffee/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Drinking&type=Motion%2CMotionPack' },
   { key: 'eat', label: 'Eating · Ăn uống', priority: 2, loop: false, inPlaceRecommended: true, pattern: /\beat|bite|snack/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Eating&type=Motion%2CMotionPack' },
-  { key: 'phone', label: 'Phone · Điện thoại', priority: 2, loop: true, inPlaceRecommended: true, pattern: /phone|text|call|selfie/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Phone&type=Motion%2CMotionPack' },
+  { key: 'phone', label: 'Phone · Điện thoại', priority: 2, loop: true, inPlaceRecommended: true, pattern: /^(?!.*selfie).*(phone|text|call)/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Phone&type=Motion%2CMotionPack' },
   { key: 'handshake', label: 'Handshake · Bắt tay', priority: 2, loop: false, inPlaceRecommended: true, pattern: /shake[\s_-]*hand|handshake/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Shaking+Hands&type=Motion%2CMotionPack' },
   { key: 'drive', label: 'Driving · Lái ô tô', priority: 2, loop: true, inPlaceRecommended: true, pattern: /driv|steer/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Driving&type=Motion%2CMotionPack' },
-  { key: 'ride', label: 'Riding · Lái xe máy', priority: 2, loop: true, inPlaceRecommended: true, pattern: /rid|motor|bike|scooter/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Sitting+Motorcycle&type=Motion%2CMotionPack' },
+  { key: 'ride', label: 'Riding · Lái xe máy', priority: 2, loop: true, inPlaceRecommended: true, pattern: /^(?!.*(?:mount|exit|enter)).*(rid|motor|bike|scooter)/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Sitting+Motorcycle&type=Motion%2CMotionPack' },
+  { key: 'crouch', label: 'Crouching · Khom người', priority: 2, loop: true, inPlaceRecommended: true, pattern: /crouch|squat/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Crouch&type=Motion%2CMotionPack' },
+  { key: 'walkBackward', label: 'Backward Walk · Đi lùi', priority: 2, loop: true, inPlaceRecommended: true, pattern: /walk.*back|back.*walk/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Walking+Backwards&type=Motion%2CMotionPack' },
+  { key: 'climb', label: 'Climbing · Leo trèo', priority: 2, loop: true, inPlaceRecommended: true, pattern: /climb/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Climbing&type=Motion%2CMotionPack' },
+  { key: 'hug', label: 'Hug · Ôm', priority: 2, loop: false, inPlaceRecommended: true, pattern: /hug|embrace/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Hug&type=Motion%2CMotionPack' },
+  { key: 'greet', label: 'Greeting · Chào hỏi', priority: 2, loop: false, inPlaceRecommended: true, pattern: /greet|salut/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Greeting&type=Motion%2CMotionPack' },
+  { key: 'point', label: 'Pointing · Chỉ tay', priority: 2, loop: false, inPlaceRecommended: true, pattern: /point/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Pointing&type=Motion%2CMotionPack' },
+  { key: 'sad', label: 'Sad · Buồn', priority: 2, loop: false, inPlaceRecommended: true, pattern: /sad|disappoint/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Sad&type=Motion%2CMotionPack' },
+  { key: 'cry', label: 'Crying · Khóc', priority: 2, loop: true, inPlaceRecommended: true, pattern: /cry|weep/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Crying&type=Motion%2CMotionPack' },
+  { key: 'angry', label: 'Angry · Tức giận', priority: 2, loop: false, inPlaceRecommended: true, pattern: /angry|anger/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Angry&type=Motion%2CMotionPack' },
+  { key: 'scared', label: 'Scared · Sợ hãi', priority: 2, loop: false, inPlaceRecommended: true, pattern: /scared|fear|fright/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Scared&type=Motion%2CMotionPack' },
+  { key: 'celebrate', label: 'Celebrate · Ăn mừng', priority: 2, loop: false, inPlaceRecommended: true, pattern: /celebrat|cheer/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Celebration&type=Motion%2CMotionPack' },
+  { key: 'sleep', label: 'Sleeping · Ngủ', priority: 2, loop: true, inPlaceRecommended: true, pattern: /sleep|lying/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Sleeping&type=Motion%2CMotionPack' },
+  { key: 'selfie', label: 'Selfie · Chụp ảnh', priority: 2, loop: false, inPlaceRecommended: true, pattern: /selfie/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Selfie&type=Motion%2CMotionPack' },
+  { key: 'sweep', label: 'Sweeping · Quét nhà', priority: 2, loop: true, inPlaceRecommended: true, pattern: /sweep/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Sweeping&type=Motion%2CMotionPack' },
+  { key: 'mountBike', label: 'Mount Bike · Lên xe máy', priority: 2, loop: false, inPlaceRecommended: true, pattern: /^(?!.*dismount).*mount.*(?:bike|motor)/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Mount+Bike&type=Motion%2CMotionPack' },
+  { key: 'dismountBike', label: 'Dismount Bike · Xuống xe máy', priority: 2, loop: false, inPlaceRecommended: true, pattern: /dismount|off.*bike/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Dismount+Bike&type=Motion%2CMotionPack' },
+  { key: 'enterCar', label: 'Enter Car · Vào ô tô', priority: 2, loop: false, inPlaceRecommended: true, pattern: /enter.*car|car.*enter/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Entering+Car&type=Motion%2CMotionPack' },
+  { key: 'exitCar', label: 'Exit Car · Ra ô tô', priority: 2, loop: false, inPlaceRecommended: true, pattern: /exit.*car|car.*exit/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Exiting+Car&type=Motion%2CMotionPack' },
+  { key: 'punch', label: 'Punch · Tập đấm', priority: 2, loop: false, inPlaceRecommended: true, pattern: /punch/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Punch&type=Motion%2CMotionPack' },
+  { key: 'kick', label: 'Kick · Tập đá', priority: 2, loop: false, inPlaceRecommended: true, pattern: /kick/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Kick&type=Motion%2CMotionPack' },
+  { key: 'pushUp', label: 'Push Up · Chống đẩy', priority: 2, loop: true, inPlaceRecommended: true, pattern: /push[ _-]*up/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Push+Ups&type=Motion%2CMotionPack' },
+  { key: 'exercise', label: 'Exercise · Tập thể dục', priority: 2, loop: true, inPlaceRecommended: true, pattern: /exercise|workout|stretch/i, mixamoSearchUrl: 'https://www.mixamo.com/#/?page=1&query=Exercise&type=Motion%2CMotionPack' },
 ];
 
 export const MIXAMO_ACTION_MAP: Record<MixamoActionKey, MixamoActionMeta> = Object.fromEntries(
@@ -391,13 +413,14 @@ export class MixamoRuntimeAnimator {
         if (!this.actions.has(meta.key) && meta.pattern.test(raw.name)) {
           this.configureActionLoop(action, meta.loop);
           this.actions.set(meta.key, action);
+          break;
         }
       }
     }
   }
 
   bindActionClip(key: MixamoActionKey, rawClip: THREE.AnimationClip, inPlace = true, sourceTag?: string): boolean {
-    const clip = this.getOrBuildClip(rawClip, sourceTag ? `ext:${sourceTag}:${rawClip.name}` : `ext:${key}:${rawClip.name}`, inPlace);
+    const clip = this.getOrBuildClip(rawClip, sourceTag ? `ext:${key}:${sourceTag}:${rawClip.name}` : `ext:${key}:${rawClip.name}`, inPlace);
     if (clip.tracks.length === 0) return false;
     const action = this.mixer.clipAction(clip);
     const meta = MIXAMO_ACTION_MAP[key];
@@ -413,7 +436,7 @@ export class MixamoRuntimeAnimator {
       action.clampWhenFinished = false;
     } else {
       action.setLoop(THREE.LoopOnce, 1);
-      action.clampWhenFinished = false;
+      action.clampWhenFinished = true;
     }
   }
 
@@ -425,11 +448,15 @@ export class MixamoRuntimeAnimator {
     return Array.from(this.actions.keys());
   }
 
+  getActionDuration(key: MixamoActionKey): number {
+    return this.actions.get(key)?.getClip().duration ?? 0;
+  }
+
   getCurrentAction(): MixamoActionKey {
     return this.currentKey ?? 'idle';
   }
 
-  play(key: MixamoActionKey, fadeSec = 0.24, timeScale = 1): boolean {
+  play(key: MixamoActionKey, fadeSec = 0.24, timeScale = 1, restart = false): boolean {
     // Intelligent fallback chain so movement never freezes if only Idle/Walk/Run are uploaded
     let resolvedKey: MixamoActionKey = key;
     let next = this.actions.get(key);
@@ -451,7 +478,7 @@ export class MixamoRuntimeAnimator {
     }
     if (!next) return false;
 
-    if (this.currentKey === resolvedKey && this.currentAction === next) {
+    if (!restart && this.currentKey === resolvedKey && this.currentAction === next) {
       // Smoothly damp timeScale to eliminate abrupt stride pops
       const curTs = next.getEffectiveTimeScale();
       next.setEffectiveTimeScale(curTs + (timeScale - curTs) * 0.25);
@@ -496,9 +523,7 @@ export class MixamoRuntimeAnimator {
     this.mixer.update(dt);
     if (this.oneShotTimer > 0) {
       this.oneShotTimer -= dt;
-      if (this.oneShotTimer <= 0 && this.currentKey !== 'idle') {
-        this.play('idle', 0.24, 1);
-      }
+      // The actor controls the next state; do not restart a finished one-shot every frame.
     }
   }
 
@@ -636,6 +661,7 @@ class MixamoAssetRegistry {
       }
     }, 3);
     this.existsCache.set(resolvedUrl, p);
+    void p.then((exists) => { if (!exists && this.existsCache.get(resolvedUrl) === p) this.existsCache.delete(resolvedUrl); });
     return p;
   }
 
@@ -762,19 +788,19 @@ class MixamoAssetRegistry {
           ? manifest.npcActionBindings?.female
           : undefined;
 
-    for (const meta of MIXAMO_ACTION_LIST) {
+    await Promise.all(MIXAMO_ACTION_LIST.map(async (meta) => {
       const charUrl = entry.animations?.[meta.key];
       const groupAnimId = groupBindings?.[meta.key];
       const bindingId = groupAnimId || manifest.actionBindings?.[meta.key];
       const animEntry = bindingId ? animLookup.get(bindingId) : undefined;
       const targetUrl = charUrl || animEntry?.url;
-      if (!targetUrl) continue;
+      if (!targetUrl) return;
       const animBundle = await this.loadAsset(targetUrl);
       if (animBundle && animBundle.animations.length > 0) {
         boundClips[meta.key] = animBundle.animations[0];
         boundClipUrls[meta.key] = targetUrl;
       }
-    }
+    }));
 
     return {
       root: clone,

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EquippedGear, HairStyle, MixamoActionKey, PlayerAppearance, PlayerEmote } from './types';
 import { MixamoAnimationController, type MixamoAnimState } from './assetManager';
-import { MixamoRuntimeAnimator } from './mixamoEngine';
+import { MIXAMO_ACTION_MAP, MixamoRuntimeAnimator } from './mixamoEngine';
 
 export type CharacterPose = 'locomotion' | 'sit' | 'ride_moto' | 'ride_bike' | 'stand_counter';
 
@@ -51,6 +51,8 @@ export interface CharacterRig {
     }
   ) => void;
   triggerMixamoAction: (action: MixamoActionKey, fadeSec?: number) => boolean;
+  getAvailableMixamoActions: () => MixamoActionKey[];
+  cancelMixamoAction: () => void;
   getModelId: () => string | null;
   getAnimState: () => MixamoActionKey;
   hasMixamo: () => boolean;
@@ -900,19 +902,17 @@ export function createCharacterRig(
     }
   };
 
+  const cancelMixamoAction = () => { manualActionKey = null; manualActionTimer = 0; };
+  const getAvailableMixamoActions = () => mixamoRuntime?.getAvailableActions() ?? [];
   const triggerMixamoAction = (action: MixamoActionKey, fadeSec = 0.18): boolean => {
-    currentAnimState = action;
-    if (action === 'idle' || action === 'walk' || action === 'run' || action === 'sprint') {
-      manualActionKey = null;
-      manualActionTimer = 0;
-    } else {
+    if (!mixamoRuntime?.hasAction(action)) return false;
+    if (action === 'idle') cancelMixamoAction();
+    else {
       manualActionKey = action;
-      manualActionTimer = action === 'dance' || action === 'talk' || action === 'phone' ? 6.0 : 2.6;
+      manualActionTimer = MIXAMO_ACTION_MAP[action].loop ? 6 : Math.max(0.2, mixamoRuntime.getActionDuration(action));
     }
-    if (mixamoRuntime) {
-      return mixamoRuntime.play(action, fadeSec, 1);
-    }
-    return false;
+    currentAnimState = action;
+    return mixamoRuntime.play(action, fadeSec, 1, true);
   };
 
   const getModelId = () => currentModelId;
@@ -952,7 +952,7 @@ export function createCharacterRig(
       micSprite.scale.set(s, s, 1);
     }
 
-    // Compute canonical 18-action Mixamo state (also synced over Multiplayer)
+    // Compute canonical catalog-based Mixamo state (also synced over Multiplayer)
     let desired: MixamoActionKey = 'idle';
     let timeScale = 1;
     if (forcedAnimState) {
@@ -966,9 +966,9 @@ export function createCharacterRig(
     } else if (!isGrounded) {
       desired = 'jump';
     } else if (activeEmote === 'wave' || activeEmote === 'greet') {
-      desired = 'wave';
-    } else if (activeEmote === 'handshake') {
-      desired = 'handshake';
+      desired = activeEmote === 'greet' && mixamoRuntime?.hasAction('greet') ? 'greet' : 'wave';
+    } else if (activeEmote === 'handshake' || activeEmote === 'hug') {
+      desired = activeEmote;
     } else if (manualActionKey && speed < 0.35) {
       desired = manualActionKey;
     } else if (isSpeaking && speed < 0.25) {
@@ -987,7 +987,7 @@ export function createCharacterRig(
     currentAnimState = desired;
     root.userData.animState = desired;
 
-    // Drive new 18-action MixamoRuntimeAnimator with smooth crossfade + In-Place foot-slide mitigation
+    // Drive new catalog-based MixamoRuntimeAnimator with smooth crossfade + In-Place foot-slide mitigation
     if (mixamoRuntime && mixamoWrapper) {
       const fadeSec =
         desired === 'idle' ? 0.26 : desired === 'run' || desired === 'sprint' ? 0.22 : 0.24;
@@ -1151,6 +1151,8 @@ export function createCharacterRig(
     attachMixamoModel,
     attachMixamoBundle,
     triggerMixamoAction,
+    getAvailableMixamoActions,
+    cancelMixamoAction,
     getModelId,
     getAnimState,
     hasMixamo,

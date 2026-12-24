@@ -25,6 +25,7 @@ import {
   mixamoRegistry,
   validateMixamoFileHeader,
   type MixamoCharacterEntry,
+  type MixamoChecklistItem,
   type MixamoCharacterRole,
   type MixamoManifest,
   type SkeletonReport,
@@ -259,6 +260,15 @@ export function MixamoStudioModal({
         : null) || manifest.characters[0]
     );
   }, [manifest, selectedCharId]);
+
+  const downloadChecklist: MixamoChecklistItem[] = [
+    ...(manifest?.manualChecklist || []),
+    ...MIXAMO_ACTION_LIST.filter((meta) => !(manifest?.manualChecklist || []).some((item) => item.actionKey === meta.key)).map((meta) => ({
+      priority: meta.priority, group: 'Animation', item: meta.label, actionKey: meta.key,
+      website: meta.mixamoSearchUrl, format: 'FBX Binary', skin: 'Without Skin', fps: 30,
+      inPlace: meta.inPlaceRecommended, targetFolder: 'animations/',
+    })),
+  ];
 
   const authHeaders = useMemo(
     () => ({
@@ -953,7 +963,7 @@ export function MixamoStudioModal({
             </div>
             <div>
               <h2 className="text-sm font-bold tracking-wide text-white">
-                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5.3 – PERSISTENT MIXAMO ASSET STORAGE</span>
+                MIXAMO STUDIO <span className="text-amber-400">· V0.4.6 – CHARACTER & ACTION STUDIO</span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 Max {health ? formatBytes(health.maxFileBytes) : '100 MB'} · Chunk{' '}
@@ -1108,7 +1118,7 @@ export function MixamoStudioModal({
                   }`}
                 >
                   <Film className="h-3.5 w-3.5" />
-                  <span>Animation (18 hành động)</span>
+                  <span>Animation ({MIXAMO_ACTION_LIST.length} hành động)</span>
                 </button>
                 <button
                   type="button"
@@ -1743,7 +1753,7 @@ export function MixamoStudioModal({
                     ))}
                   </div>
 
-                  {/* 18-action binding table */}
+                  {/* Action binding table */}
                   <div className="overflow-hidden rounded-xl border border-white/10 bg-[#121b27]">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
@@ -1843,10 +1853,7 @@ export function MixamoStudioModal({
                   <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-100">
                     <p className="font-bold text-amber-300">Lưu ý trung thực về tài nguyên &amp; lưu trữ</p>
                     <p className="mt-1">
-                      Tệp được truyền tải phân đoạn 4 MB (tối đa 100 MB/tệp) và lưu trên ổ đĩa máy chủ cục bộ{' '}
-                      <code className="rounded bg-black/30 px-1">public/assets/mixamo/</code>. Khi container được xây
-                      dựng lại hoàn toàn trên hạ tầng serverless, ổ đĩa tạm có thể đặt lại (cần bucket lưu trữ lâu dài
-                      nếu muốn giữ vĩnh viễn giữa các lần deploy). Game không tự kích hoạt dịch vụ trả phí.
+                      Tệp được tải theo phân đoạn 4 MB (tối đa 100 MB/tệp). Kiểm tra nhãn Persistent Volume OK trong Studio để bảo đảm đang lưu vào Volume Railway, không phải ổ đĩa tạm. Game không tự kích hoạt dịch vụ trả phí.
                     </p>
                   </div>
 
@@ -1862,7 +1869,7 @@ export function MixamoStudioModal({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/5">
-                        {(manifest?.manualChecklist || []).map((row, idx) => (
+                        {downloadChecklist.map((row, idx) => (
                           <tr key={idx} className={row.priority === 1 ? 'bg-amber-500/[0.04]' : ''}>
                             <td className="px-3.5 py-2 font-semibold">
                               <span className={row.priority === 1 ? 'text-amber-300' : 'text-slate-400'}>

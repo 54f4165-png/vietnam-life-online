@@ -167,9 +167,9 @@ export interface PersistentSaveData {
 
 export type ConnectionStatus = 'offline' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
-export type PlayerEmote = 'wave' | 'greet' | 'handshake';
+export type PlayerEmote = 'wave' | 'greet' | 'handshake' | 'hug';
 
-export type SocialRequestKind = 'handshake' | 'friend' | 'walk' | 'party';
+export type SocialRequestKind = 'handshake' | 'hug' | 'friend' | 'walk' | 'party';
 
 export interface MultiplayerServerInfo {
   id: string;
@@ -199,7 +199,29 @@ export type MixamoActionKey =
   | 'phone'
   | 'handshake'
   | 'drive'
-  | 'ride';
+  | 'ride'
+  | 'crouch'
+  | 'walkBackward'
+  | 'climb'
+  | 'hug'
+  | 'greet'
+  | 'point'
+  | 'sad'
+  | 'cry'
+  | 'angry'
+  | 'scared'
+  | 'celebrate'
+  | 'sleep'
+  | 'selfie'
+  | 'sweep'
+  | 'mountBike'
+  | 'dismountBike'
+  | 'enterCar'
+  | 'exitCar'
+  | 'punch'
+  | 'kick'
+  | 'pushUp'
+  | 'exercise';
 
 export interface RemotePlayerState {
   id: string;

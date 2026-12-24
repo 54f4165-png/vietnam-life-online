@@ -13,6 +13,7 @@ import {
 interface ProfileModalProps {
   save: PersistentSaveData;
   onUpdateAppearance: (partial: Partial<PlayerAppearance>) => void;
+  onOpenCharacterPicker: () => void;
   onClose: () => void;
 }
 
@@ -22,7 +23,7 @@ const FACE_TONES: Array<{ id: number; label: string }> = [
   { id: 2, label: 'Tươi sáng' },
 ];
 
-export function ProfileModal({ save, onUpdateAppearance, onClose }: ProfileModalProps) {
+export function ProfileModal({ save, onUpdateAppearance, onOpenCharacterPicker, onClose }: ProfileModalProps) {
   const [nameInput, setNameInput] = useState(save.appearance.displayName);
 
   const handleSaveName = () => {
@@ -98,6 +99,7 @@ export function ProfileModal({ save, onUpdateAppearance, onClose }: ProfileModal
         </div>
 
         <div className="vlo-scroll space-y-4 overflow-y-auto p-5 text-sm">
+          <button type="button" onClick={onOpenCharacterPicker} className="w-full rounded-lg bg-[#e5a93c] px-3 py-2.5 font-bold text-[#101820] hover:bg-[#f0ba53]">Chọn mô hình nhân vật 3D</button>
           {/* Display Name */}
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-slate-300">Tên hiển thị</label>

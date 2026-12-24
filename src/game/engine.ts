@@ -117,7 +117,7 @@ import { createCharacterRig, type CharacterRig } from './character';
 import type { DrivableVehicle } from './vehicles';
 import { gameAssetLoader } from './assetLoader';
 import { assetManager, type AssetManifest } from './assetManager';
-import { mixamoRegistry, type MixamoManifest } from './mixamoEngine';
+import { mixamoRegistry, getCharacterEffectiveRole, type MixamoManifest } from './mixamoEngine';
 import { gameBackend } from './services/networkAdapter';
 import { soundFX } from './audio';
 import { fetchAssetBlobQueued } from './netQueue';
@@ -399,6 +399,10 @@ export class VietnamLifeEngine {
   private lowFpsCheckAt = performance.now();
   private lowFpsStreak = 0;
   private mixamoManifest: MixamoManifest | null = null;
+  private characterLoadGeneration = 0;
+  private preferredCharacterId: string | null = (() => {
+    try { return localStorage.getItem('vlo.preferredMixamoCharacter'); } catch { return null; }
+  })();
 
   // Day/Night clock (0..24)
   private gameHour = 9.2;
@@ -963,32 +967,11 @@ export class VietnamLifeEngine {
     this.mixamoManifest = m;
     if (!m) return;
 
-    // 1. Apply default Mixamo character to local player (or fall back safely to procedural rig)
-    const defaultChar = m.defaultCharacterId
-      ? m.characters.find((c) => c.id === m.defaultCharacterId)
-      : null;
-    if (defaultChar) {
-      const instance = await mixamoRegistry.instantiateCharacter(defaultChar, m);
-      if (this.disposed) return;
-      if (instance) {
-        this.playerRig.attachMixamoBundle(instance.root, instance.clips, instance.boundClips, {
-          modelId: defaultChar.id,
-          scale: defaultChar.scale,
-          heightMeters: defaultChar.heightMeters,
-          rotationY: defaultChar.rotationY,
-          offsetY: defaultChar.offsetY,
-        });
-        this.callbacks.onToast({
-          text: `Đã kích hoạt nhân vật Mixamo: ${defaultChar.name}`,
-          tone: 'success',
-        });
-      } else {
-        this.playerRig.clearMixamoModel();
-        this.callbacks.onToast({
-          text: `Không tải được "${defaultChar.name}", đang dùng nhân vật dự phòng.`,
-          tone: 'warning',
-        });
-      }
+    // Keep a player's explicit choice when the administrator updates the manifest.
+    const eligible = (id: string | null) => m.characters.find((c) => c.id === id && ['player', 'all'].includes(getCharacterEffectiveRole(c)));
+    const chosen = eligible(this.preferredCharacterId) ?? eligible(m.defaultCharacterId) ?? m.characters.find((c) => ['player', 'all'].includes(getCharacterEffectiveRole(c)));
+    if (chosen) {
+      await this.loadSelectedCharacter(chosen.id, m, false);
     } else if (this.playerRig.getModelId() && this.playerRig.getModelId() !== 'legacy-mixamo') {
       this.playerRig.clearMixamoModel();
     }
@@ -1072,9 +1055,47 @@ export class VietnamLifeEngine {
     }
   }
 
-  triggerLocalMixamoAction(action: MixamoActionKey): void {
-    this.playerRig.triggerMixamoAction(action, 0.16);
+  getSelectedMixamoCharacterId(): string | null { return this.playerRig.getModelId(); }
+
+  getAvailableMixamoActions(): MixamoActionKey[] { return this.playerRig.getAvailableMixamoActions(); }
+
+  async selectMixamoCharacter(id: string): Promise<boolean> {
+    const m = await mixamoRegistry.fetchManifest(true);
+    if (!m || this.disposed) return false;
+    this.mixamoManifest = m;
+    return this.loadSelectedCharacter(id, m, true);
+  }
+
+  private async loadSelectedCharacter(id: string, m: MixamoManifest, remember: boolean): Promise<boolean> {
+    const entry = m.characters.find((c) => c.id === id && ['player', 'all'].includes(getCharacterEffectiveRole(c)));
+    if (!entry) return false;
+    const generation = ++this.characterLoadGeneration;
+    const instance = await mixamoRegistry.instantiateCharacter(entry, m, { verifyExists: true });
+    if (this.disposed || generation !== this.characterLoadGeneration) return false;
+    if (!instance || instance.skeleton.skinnedMeshCount === 0) {
+      this.callbacks.onToast({ text: `Không tải được nhân vật ${entry.name}. Giữ nguyên nhân vật hiện tại.`, tone: 'warning' });
+      return false;
+    }
+    this.playerRig.attachMixamoBundle(instance.root, instance.clips, instance.boundClips, {
+      modelId: entry.id, cacheKey: entry.id, boundClipUrls: instance.boundClipUrls,
+      scale: entry.scale, heightMeters: entry.heightMeters, rotationY: entry.rotationY, offsetY: entry.offsetY,
+    });
+    if (remember) {
+      this.preferredCharacterId = id;
+      try { localStorage.setItem('vlo.preferredMixamoCharacter', id); } catch { /* optional */ }
+    }
     this.lastNetSnapshotKey = '';
+    this.callbacks.onToast({ text: `Đã chọn nhân vật: ${entry.name}`, tone: 'success' });
+    return true;
+  }
+
+  cancelLocalMixamoAction(): void { this.playerRig.cancelMixamoAction(); this.lastNetSnapshotKey = ''; }
+
+  triggerLocalMixamoAction(action: MixamoActionKey): boolean {
+    if (action === 'hug' || action === 'handshake' || this.activeVehicle || this.isSitting || !this.isGrounded || this.currentSpeed > 0.45) return false;
+    const ok = this.playerRig.triggerMixamoAction(action, 0.16);
+    if (ok) this.lastNetSnapshotKey = '';
+    return ok;
   }
 
   private async syncRemoteMixamoModel(rp: RemotePlayerRuntime): Promise<void> {
@@ -1083,13 +1104,19 @@ export class VietnamLifeEngine {
       return;
     }
     if (rp.rig.getModelId() === rp.modelId || rp.loadingModelId === rp.modelId) return;
-    const manifest = this.mixamoManifest ?? (await mixamoRegistry.fetchManifest());
-    const entry = manifest?.characters.find((c) => c.id === rp.modelId);
-    if (!manifest || !entry) return;
-    rp.loadingModelId = rp.modelId;
-    const instance = await mixamoRegistry.instantiateCharacter(entry, manifest);
-    if (rp.loadingModelId === rp.modelId) rp.loadingModelId = null;
-    if (this.disposed || !this.remotePlayers.has(rp.id) || rp.modelId !== entry.id) return;
+    const id = rp.modelId;
+    rp.loadingModelId = id;
+    let manifest = this.mixamoManifest ?? (await mixamoRegistry.fetchManifest());
+    let entry = manifest?.characters.find((c) => c.id === id);
+    if (!entry) {
+      manifest = await mixamoRegistry.fetchManifest(true);
+      if (manifest) this.mixamoManifest = manifest;
+      entry = manifest?.characters.find((c) => c.id === id);
+    }
+    const instance = manifest && entry && ['player', 'all'].includes(getCharacterEffectiveRole(entry))
+      ? await mixamoRegistry.instantiateCharacter(entry, manifest) : null;
+    if (rp.loadingModelId === id) rp.loadingModelId = null;
+    if (this.disposed || this.remotePlayers.get(rp.id) !== rp || rp.modelId !== id || !entry) return;
     if (instance) {
       rp.rig.attachMixamoBundle(instance.root, instance.clips, instance.boundClips, {
         modelId: entry.id,
@@ -2679,7 +2706,7 @@ export class VietnamLifeEngine {
     if (nowPerf - this.lastHudPush >= 250) {
       const info = this.renderer.info;
       (window as unknown as Record<string, unknown>).__VLO_PERF__ = {
-        version: '0.4.5',
+        version: '0.4.6',
         fps: this.currentFps,
         frameMs: Number((rawDelta * 1000).toFixed(1)),
         drawCalls: info.render.calls,

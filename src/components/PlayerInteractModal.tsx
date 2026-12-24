@@ -5,6 +5,7 @@ import {
   Footprints,
   Hand,
   Handshake,
+  Heart,
   MessageSquare,
   Smile,
   UserPlus,
@@ -111,6 +112,7 @@ export function PlayerInteractModal({
                   <Handshake className="h-4 w-4 text-emerald-400" />
                   <span>Bắt tay</span>
                 </button>
+                <button type="button" onClick={() => { onSendRequest(player.id, 'hug'); onClose(); }} className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#17212c] px-3 py-2.5 text-left font-medium hover:border-[#e5a93c]/60"><Heart className="h-4 w-4 text-rose-300" /><span>Mời ôm</span></button>
                 <button
                   type="button"
                   onClick={() => {
