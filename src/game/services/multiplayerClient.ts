@@ -48,6 +48,7 @@ export interface MultiplayerHandlers {
     displayName: string;
     emote: PlayerEmote;
     emoteAt: number;
+    partnerId?: string;
   }) => void;
   onPlayerCorrected?: (pos: { x: number; y: number; z: number }) => void;
   onDoorUpdated?: (door: SharedDoorState) => void;

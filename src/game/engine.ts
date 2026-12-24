@@ -114,6 +114,7 @@ import { ITEM_MAP, formatVND } from './catalog';
 import { createTextureLibrary, type TextureLibrary } from './textures';
 import { buildVietnameseNeighborhood, type BuiltWorld } from './worldBuilder';
 import { createCharacterRig, type CharacterRig } from './character';
+import { AVATAR_PRESETS, BUILTIN_AVATAR_ID } from './avatarPresets';
 import type { DrivableVehicle } from './vehicles';
 import { gameAssetLoader } from './assetLoader';
 import { assetManager, type AssetManifest } from './assetManager';
@@ -947,10 +948,11 @@ export class VietnamLifeEngine {
 
   async applyManifestOverrides(manifest?: AssetManifest | null): Promise<void> {
     const m = manifest ?? (await assetManager.loadManifest());
+    if (this.preferredCharacterId === BUILTIN_AVATAR_ID) return;
     const ch = m?.slotOverrides?.character;
     if (ch && ch.url) {
       const bundle = await assetManager.loadModel(ch.url);
-      if (bundle) {
+      if (bundle && this.preferredCharacterId !== BUILTIN_AVATAR_ID) {
         this.playerRig.attachMixamoModel(bundle.root, bundle.animations, {
           scale: ch.scale,
           rotationY: ch.rotationY,
@@ -970,7 +972,9 @@ export class VietnamLifeEngine {
     // Keep a player's explicit choice when the administrator updates the manifest.
     const eligible = (id: string | null) => m.characters.find((c) => c.id === id && ['player', 'all'].includes(getCharacterEffectiveRole(c)));
     const chosen = eligible(this.preferredCharacterId) ?? eligible(m.defaultCharacterId) ?? m.characters.find((c) => ['player', 'all'].includes(getCharacterEffectiveRole(c)));
-    if (chosen) {
+    if (this.preferredCharacterId === BUILTIN_AVATAR_ID) {
+      this.playerRig.clearMixamoModel();
+    } else if (chosen) {
       await this.loadSelectedCharacter(chosen.id, m, false);
     } else if (this.playerRig.getModelId() && this.playerRig.getModelId() !== 'legacy-mixamo') {
       this.playerRig.clearMixamoModel();
@@ -1059,6 +1063,21 @@ export class VietnamLifeEngine {
 
   getAvailableMixamoActions(): MixamoActionKey[] { return this.playerRig.getAvailableMixamoActions(); }
 
+  getLocalActions(): MixamoActionKey[] { return this.playerRig.getLocalActions(); }
+
+  selectAvatarPreset(id: string): boolean {
+    const preset = AVATAR_PRESETS.find(p => p.id === id);
+    if (!preset || this.disposed) return false;
+    ++this.characterLoadGeneration;
+    this.preferredCharacterId = BUILTIN_AVATAR_ID;
+    try { localStorage.setItem('vlo.preferredMixamoCharacter', BUILTIN_AVATAR_ID); } catch { /* optional */ }
+    this.playerRig.clearMixamoModel();
+    this.updateAppearance(preset.appearance);
+    this.lastNetSnapshotKey = '';
+    this.callbacks.onToast({ text: 'Đã chọn kiểu nhân vật: ' + preset.name, tone: 'success' });
+    return true;
+  }
+
   async selectMixamoCharacter(id: string): Promise<boolean> {
     const m = await mixamoRegistry.fetchManifest(true);
     if (!m || this.disposed) return false;
@@ -1089,7 +1108,7 @@ export class VietnamLifeEngine {
     return true;
   }
 
-  cancelLocalMixamoAction(): void { this.playerRig.cancelMixamoAction(); this.lastNetSnapshotKey = ''; }
+  cancelLocalMixamoAction(): void { this.playerRig.cancelMixamoAction(); this.playerRig.setEmote(null); this.lastNetSnapshotKey = ''; }
 
   triggerLocalMixamoAction(action: MixamoActionKey): boolean {
     if (action === 'hug' || action === 'handshake' || this.activeVehicle || this.isSitting || !this.isGrounded || this.currentSpeed > 0.45) return false;
@@ -1341,8 +1360,17 @@ export class VietnamLifeEngine {
     rp.rig.updateEquipped(equipped);
   }
 
-  triggerRemoteEmote(id: string, emote: PlayerEmote, emoteAt: number): void {
+  triggerRemoteEmote(id: string, emote: PlayerEmote, emoteAt: number, partnerId?: string): void {
     if (this.localPlayerId && id === this.localPlayerId) {
+      if (partnerId && (emote === 'hug' || emote === 'handshake')) {
+        const peer = this.remotePlayers.get(partnerId);
+        if (peer && Math.hypot(peer.x-this.playerX, peer.z-this.playerZ) <= 2.4) {
+          this.playerYaw = Math.atan2(peer.x-this.playerX, peer.z-this.playerZ);
+          this.playerRig.root.rotation.y = this.playerYaw;
+          this.lastNetSnapshotKey = '';
+        }
+      }
+      this.playerRig.cancelMixamoAction();
       this.playerRig.setEmote(emote);
       return;
     }

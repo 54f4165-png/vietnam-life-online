@@ -1544,7 +1544,7 @@ async function startServer() {
     const okStatus = probe.persistentStorageStatus !== 'error';
     res.json({
       ok: true,
-      version: '0.4.6-character-actions',
+      version: '0.4.7-social-avatar',
       nodeEnv: process.env.NODE_ENV || 'development',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,
@@ -3316,6 +3316,12 @@ async function startServer() {
     });
 
     // Social interactions (handshake, friend, walk, party)
+    const canPair = (a: PlayerState, b: PlayerState) =>
+      Math.hypot(a.x-b.x, a.z-b.z) <= 2.1 && Math.abs(a.y-b.y) <= 0.65 &&
+      a.isGrounded && b.isGrounded && !a.isJumping && !b.isJumping &&
+      !a.isSitting && !b.isSitting && !a.vehicleId && !b.vehicleId &&
+      a.speed < 0.55 && b.speed < 0.55;
+    const pairError = 'Cả hai cần đứng yên trên mặt đất, cách nhau tối đa 2,1m.';
     socket.on('social:request', (raw: unknown, cb?: (res: { ok: boolean; error?: string }) => void) => {
       const reply = (r: { ok: boolean; error?: string }) => {
         if (typeof cb === 'function') cb(r);
@@ -3338,8 +3344,8 @@ async function startServer() {
         reply({ ok: false, error: 'Không thể gửi lời mời tới người chơi này.' });
         return;
       }
-      if ((kind === 'handshake' || kind === 'hug') && Math.hypot(sender.x - target.x, sender.z - target.z) > 4.2) {
-        reply({ ok: false, error: 'Hãy đến gần người chơi trước khi tương tác.' }); return;
+      if ((kind === 'handshake' || kind === 'hug') && !canPair(sender, target)) {
+        reply({ ok: false, error: pairError }); return;
       }
       if ([...pendingRequests.values()].some((r) => r.fromId === sender.id && r.toId === target.id && r.kind === kind && Date.now() - r.createdAt < 60000)) {
         reply({ ok: false, error: 'Bạn đã gửi lời mời này.' }); return;
@@ -3392,8 +3398,9 @@ async function startServer() {
       }
 
       if (req.kind === 'handshake' || req.kind === 'hug') {
-        if (Math.hypot(sender.x - target.x, sender.z - target.z) > 4.2) {
-          io.to(sender.socketId).emit('social:feedback', { text: 'Hai người chơi đã ở quá xa nhau.', tone: 'neutral' }); return;
+        if (!canPair(sender, target)) {
+          io.to(sender.socketId).emit('social:feedback', { text: pairError, tone: 'neutral' });
+          io.to(target.socketId).emit('social:feedback', { text: pairError, tone: 'neutral' }); return;
         }
         const now = Date.now();
         const action = req.kind;
@@ -3402,8 +3409,10 @@ async function startServer() {
         sender.emoteAt = now;
         target.emote = action;
         target.emoteAt = now;
-        io.to(room.id).emit('player:emote', { id: sender.id, displayName: sender.displayName, emote: action, emoteAt: now });
-        io.to(room.id).emit('player:emote', { id: target.id, displayName: target.displayName, emote: action, emoteAt: now });
+        sender.yaw = Math.atan2(target.x-sender.x, target.z-sender.z);
+        target.yaw = Math.atan2(sender.x-target.x, sender.z-target.z);
+        io.to(room.id).emit('player:emote', { id: sender.id, displayName: sender.displayName, emote: action, emoteAt: now, partnerId: target.id });
+        io.to(room.id).emit('player:emote', { id: target.id, displayName: target.displayName, emote: action, emoteAt: now, partnerId: sender.id });
         io.to(sender.socketId).emit('social:feedback', { text: `Bạn và ${target.displayName} đã đồng ý ${label}.`, tone: 'success' });
         io.to(target.socketId).emit('social:feedback', { text: `Bạn và ${sender.displayName} đã đồng ý ${label}.`, tone: 'success' });
       } else if (req.kind === 'friend') {

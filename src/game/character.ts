@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EquippedGear, HairStyle, MixamoActionKey, PlayerAppearance, PlayerEmote } from './types';
 import { MixamoAnimationController, type MixamoAnimState } from './assetManager';
 import { MIXAMO_ACTION_MAP, MixamoRuntimeAnimator } from './mixamoEngine';
+import { BUILTIN_ACTIONS, bindLocalFallbacks, motionDuration, sampleAvatarPose } from './avatarMotion';
 
 export type CharacterPose = 'locomotion' | 'sit' | 'ride_moto' | 'ride_bike' | 'stand_counter';
 
@@ -52,6 +53,7 @@ export interface CharacterRig {
   ) => void;
   triggerMixamoAction: (action: MixamoActionKey, fadeSec?: number) => boolean;
   getAvailableMixamoActions: () => MixamoActionKey[];
+  getLocalActions: () => MixamoActionKey[];
   cancelMixamoAction: () => void;
   getModelId: () => string | null;
   getAnimState: () => MixamoActionKey;
@@ -666,6 +668,9 @@ export function createCharacterRig(
   let mixamoController: MixamoAnimationController | null = null;
   let mixamoRuntime: MixamoRuntimeAnimator | null = null;
   let currentModelId: string | null = null;
+  let localActions: MixamoActionKey[] = [];
+  let lastPoseAction: MixamoActionKey = 'idle';
+  let poseElapsed = 0;
   let currentAnimState: MixamoActionKey = 'idle';
   let manualActionTimer = 0;
   let manualActionKey: MixamoActionKey | null = null;
@@ -793,11 +798,13 @@ export function createCharacterRig(
       mixamoWrapper = null;
     }
     currentModelId = null;
+    localActions = [];
     manualActionKey = null;
     manualActionTimer = 0;
     root.userData.hasMixamo = false;
     root.userData.mixamoModelId = null;
     root.userData.mixamoClipCount = 0;
+    root.userData.vloLocalActionCount = 0;
     bodyGroup.visible = true;
   };
 
@@ -851,10 +858,13 @@ export function createCharacterRig(
         boundCount += 1;
       }
     }
+    // Authored fallback gestures are separate from uploaded assets. Real clips always win.
+    if (!isNpc) localActions = bindLocalFallbacks(runtime, modelRoot, boundClips.idle, opts?.boundClipUrls?.idle);
     mixamoRuntime = runtime;
     root.userData.hasMixamo = true;
     root.userData.mixamoModelId = modelId;
-    root.userData.mixamoClipCount = Math.max(boundCount, runtime.getAvailableActions().length);
+    root.userData.mixamoClipCount = Math.max(boundCount, runtime.getAvailableActions().length - localActions.length);
+    root.userData.vloLocalActionCount = localActions.length;
     runtime.play('idle', 0.14, 1);
     if (opts?.phaseSeed !== undefined) runtime.randomizePhase(opts.phaseSeed);
     currentAnimState = 'idle';
@@ -903,16 +913,18 @@ export function createCharacterRig(
   };
 
   const cancelMixamoAction = () => { manualActionKey = null; manualActionTimer = 0; };
-  const getAvailableMixamoActions = () => mixamoRuntime?.getAvailableActions() ?? [];
+  const getAvailableMixamoActions = () => mixamoRuntime?.getAvailableActions() ?? (mixamoController ? [] : [...BUILTIN_ACTIONS]);
+  const getLocalActions = () => mixamoRuntime ? [...localActions] : mixamoController ? [] : [...BUILTIN_ACTIONS];
   const triggerMixamoAction = (action: MixamoActionKey, fadeSec = 0.18): boolean => {
-    if (!mixamoRuntime?.hasAction(action)) return false;
+    if (mixamoRuntime ? !mixamoRuntime.hasAction(action) : mixamoController || !BUILTIN_ACTIONS.includes(action)) return false;
     if (action === 'idle') cancelMixamoAction();
     else {
       manualActionKey = action;
-      manualActionTimer = MIXAMO_ACTION_MAP[action].loop ? 6 : Math.max(0.2, mixamoRuntime.getActionDuration(action));
+      manualActionTimer = MIXAMO_ACTION_MAP[action].loop ? 6 : Math.max(0.2, mixamoRuntime?.getActionDuration(action) ?? motionDuration(action));
     }
     currentAnimState = action;
-    return mixamoRuntime.play(action, fadeSec, 1, true);
+    lastPoseAction = 'idle'; poseElapsed = 0;
+    return mixamoRuntime ? mixamoRuntime.play(action, fadeSec, 1, true) : true;
   };
 
   const getModelId = () => currentModelId;
@@ -938,7 +950,7 @@ export function createCharacterRig(
     }
     if (emoteTimer > 0) {
       emoteTimer -= dt;
-      if (emoteTimer <= 0) activeEmote = null;
+      if (emoteTimer <= 0 || speed > 0.65 || !isGrounded || pose !== 'locomotion') activeEmote = null;
     }
     if (manualActionTimer > 0) {
       manualActionTimer -= dt;
@@ -955,7 +967,7 @@ export function createCharacterRig(
     // Compute canonical catalog-based Mixamo state (also synced over Multiplayer)
     let desired: MixamoActionKey = 'idle';
     let timeScale = 1;
-    if (forcedAnimState) {
+    if (forcedAnimState && !(activeEmote && isGrounded && speed < 0.65 && pose === 'locomotion')) {
       desired = forcedAnimState;
       if (desired === 'walk') timeScale = THREE.MathUtils.clamp(Math.max(speed, 1.3) / 1.55, 0.78, 1.55);
       else if (desired === 'run' || desired === 'sprint') timeScale = THREE.MathUtils.clamp(Math.max(speed, 4.2) / 4.6, 0.85, 1.45);
@@ -1011,7 +1023,13 @@ export function createCharacterRig(
       return;
     }
 
-    if (pose === 'sit') {
+    if (pose !== 'locomotion' || !isGrounded) {
+      for (const group of [leftArm.shoulder, rightArm.shoulder, leftLeg.hip, rightLeg.hip, bodyGroup, headGroup]) {
+        group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, 0, k);
+        group.rotation.z = THREE.MathUtils.lerp(group.rotation.z, 0, k);
+      }
+    }
+    if (pose === 'sit' || (desired === 'sit' && speed < 0.35)) {
       bodyGroup.position.y = THREE.MathUtils.lerp(bodyGroup.position.y, -0.34, k);
       bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, -0.04, k);
       leftLeg.hip.rotation.x = THREE.MathUtils.lerp(leftLeg.hip.rotation.x, -1.48, k);
@@ -1105,22 +1123,28 @@ export function createCharacterRig(
       );
     }
 
-    // Overlay emote arm/head animations
-    if (activeEmote === 'wave') {
-      rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(rightArm.shoulder.rotation.x, -2.4, k);
-      rightArm.shoulder.rotation.z = -0.35 + Math.sin(time * 11) * 0.28;
-      rightArm.elbow.rotation.x = -0.35;
-    } else if (activeEmote === 'greet') {
-      bodyGroup.rotation.x = THREE.MathUtils.lerp(bodyGroup.rotation.x, 0.24, k);
-      rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(rightArm.shoulder.rotation.x, -1.1, k);
-      rightArm.elbow.rotation.x = -0.9;
-    } else if (activeEmote === 'handshake') {
-      rightArm.shoulder.rotation.x = THREE.MathUtils.lerp(rightArm.shoulder.rotation.x, -1.25, k);
-      rightArm.elbow.rotation.x = -0.3 + Math.sin(time * 9) * 0.14;
-      rightArm.shoulder.rotation.z = THREE.MathUtils.lerp(rightArm.shoulder.rotation.z, 0, k);
-    } else {
-      rightArm.shoulder.rotation.z = THREE.MathUtils.lerp(rightArm.shoulder.rotation.z, 0, k);
+    // Procedural gestures on the built-in avatar, including network-synced actions.
+    if (desired !== lastPoseAction) { lastPoseAction = desired; poseElapsed = 0; }
+    else poseElapsed += dt;
+    const length = motionDuration(desired);
+    const phase = MIXAMO_ACTION_MAP[desired].loop ? (poseElapsed % length) / length : Math.min(1, poseElapsed / length);
+    const gesture = sampleAvatarPose(desired, phase);
+    const joints = [
+      ['leftarm', leftArm.shoulder], ['rightarm', rightArm.shoulder],
+      ['leftforearm', leftArm.elbow], ['rightforearm', rightArm.elbow],
+      ['leftupleg', leftLeg.hip], ['rightupleg', rightLeg.hip],
+      ['leftleg', leftLeg.knee], ['rightleg', rightLeg.knee],
+      ['spine', bodyGroup], ['head', headGroup],
+    ] as const;
+    for (const [name, joint] of joints) {
+      const angle = gesture[name];
+      if (angle && speed < 0.45) {
+        joint.rotation.x = THREE.MathUtils.lerp(joint.rotation.x, angle[0], k);
+      } else if (name === 'head') joint.rotation.x = THREE.MathUtils.lerp(joint.rotation.x, 0, k);
+      joint.rotation.y = THREE.MathUtils.lerp(joint.rotation.y, angle && speed < 0.45 ? angle[1] : 0, k);
+      joint.rotation.z = THREE.MathUtils.lerp(joint.rotation.z, angle && speed < 0.45 ? angle[2] : 0, k);
     }
+
   };
 
   return {
@@ -1152,6 +1176,7 @@ export function createCharacterRig(
     attachMixamoBundle,
     triggerMixamoAction,
     getAvailableMixamoActions,
+    getLocalActions,
     cancelMixamoAction,
     getModelId,
     getAnimState,

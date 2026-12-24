@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Home, MessageSquare, UserCheck, Users, WifiOff, X } from 'lucide-react';
-import type { PersistentSaveData, PlayerAppearance } from '../game/types';
+import { UserCheck, Users, WifiOff, X } from 'lucide-react';
+import type { PersistentSaveData, PlayerAppearance, ConnectionStatus } from '../game/types';
 import {
   HAIR_PALETTE,
   HAIR_STYLES,
@@ -12,6 +12,8 @@ import {
 
 interface ProfileModalProps {
   save: PersistentSaveData;
+  mixamoSelected: boolean;
+  connectionStatus: ConnectionStatus;
   onUpdateAppearance: (partial: Partial<PlayerAppearance>) => void;
   onOpenCharacterPicker: () => void;
   onClose: () => void;
@@ -23,7 +25,7 @@ const FACE_TONES: Array<{ id: number; label: string }> = [
   { id: 2, label: 'Tươi sáng' },
 ];
 
-export function ProfileModal({ save, onUpdateAppearance, onOpenCharacterPicker, onClose }: ProfileModalProps) {
+export function ProfileModal({ save, mixamoSelected, connectionStatus, onUpdateAppearance, onOpenCharacterPicker, onClose }: ProfileModalProps) {
   const [nameInput, setNameInput] = useState(save.appearance.displayName);
 
   const handleSaveName = () => {
@@ -84,7 +86,7 @@ export function ProfileModal({ save, onUpdateAppearance, onOpenCharacterPicker, 
                 Tùy chỉnh nhân vật & Kết nối
               </h2>
               <p className="text-[11px] text-slate-400">
-                Thay đổi được áp dụng trực tiếp lên mô hình 3D
+                Màu sắc và kiểu tóc áp dụng cho nhân vật có sẵn
               </p>
             </div>
           </div>
@@ -123,6 +125,8 @@ export function ProfileModal({ save, onUpdateAppearance, onOpenCharacterPicker, 
             </div>
           </div>
 
+          {mixamoSelected && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">Bạn đang dùng model Mixamo. Model giữ nguyên chất liệu gốc; chọn một mẫu có sẵn nếu muốn tùy chỉnh màu áo, tóc và da.</p>}
+          <fieldset disabled={mixamoSelected} className="space-y-4 disabled:opacity-50">
           {/* Gender */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -217,29 +221,11 @@ export function ProfileModal({ save, onUpdateAppearance, onOpenCharacterPicker, 
             onUpdateAppearance({ shoeColor })
           )}
 
-          {/* Honest Offline Status & Architecture Roadmap */}
+          </fieldset>
           <div className="space-y-2.5 border-t border-white/10 pt-4">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-              <WifiOff className="h-4 w-4 text-[#e5a93c]" />
-              <span>Chế độ 1 người · Chưa kết nối máy chủ Multiplayer</span>
-            </div>
-            <div className="grid grid-cols-1 gap-2 text-xs text-slate-300 sm:grid-cols-2">
-              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#17212c] px-3 py-2">
-                <Users className="h-4 w-4 shrink-0 text-[#e5a93c]" />
-                <span>Hỗ trợ đồng bộ người chơi sau này</span>
-              </div>
-              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#17212c] px-3 py-2">
-                <MessageSquare className="h-4 w-4 shrink-0 text-[#e5a93c]" />
-                <span>Giao diện trò chuyện trực tuyến</span>
-              </div>
-              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#17212c] px-3 py-2">
-                <UserCheck className="h-4 w-4 shrink-0 text-[#e5a93c]" />
-                <span>Tài khoản & Lưu đám mây</span>
-              </div>
-              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#17212c] px-3 py-2">
-                <Home className="h-4 w-4 shrink-0 text-[#e5a93c]" />
-                <span>Nhà riêng Số 18 đã sẵn sàng mở cửa</span>
-              </div>
+              {connectionStatus==='connected'?<Users className="h-4 w-4 text-emerald-400"/>:<WifiOff className="h-4 w-4 text-[#e5a93c]"/>}
+              <span>{connectionStatus==='connected'?'Đã kết nối Multiplayer · đồng bộ ngoại hình':'Chưa kết nối Multiplayer · lưu trên trình duyệt'}</span>
             </div>
             <p className="text-[11px] text-slate-400 tabular-nums">
               Lưu cục bộ trên trình duyệt · Đã mua {save.purchasesTotal} món · Đã nhặt {save.collectedTotal} bao lì xì.

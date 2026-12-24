@@ -56,6 +56,7 @@ interface MultiplayerModalProps {
 
 const REQ_LABELS: Record<SocialRequest['kind'], string> = {
   handshake: 'mời bắt tay',
+  hug: 'mời ôm',
   friend: 'gửi lời mời kết bạn',
   walk: 'mời đi dạo cùng',
   party: 'mời vào nhóm',

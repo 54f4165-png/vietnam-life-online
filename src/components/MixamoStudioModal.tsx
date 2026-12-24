@@ -963,7 +963,7 @@ export function MixamoStudioModal({
             </div>
             <div>
               <h2 className="text-sm font-bold tracking-wide text-white">
-                MIXAMO STUDIO <span className="text-amber-400">· V0.4.6 – CHARACTER & ACTION STUDIO</span>
+                MIXAMO STUDIO <span className="text-amber-400">· V0.4.7 – SOCIAL LIFE & AVATAR STUDIO</span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 Max {health ? formatBytes(health.maxFileBytes) : '100 MB'} · Chunk{' '}

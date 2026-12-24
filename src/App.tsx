@@ -168,6 +168,13 @@ export default function App() {
   const [friends, setFriends] = useState<FriendEntry[]>([]);
   const [party, setParty] = useState<PartyState | null>(null);
   const [pendingRequests, setPendingRequests] = useState<SocialRequest[]>([]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setPendingRequests(prev => {
+      const valid = prev.filter(r => Date.now()-r.createdAt < 60000);
+      return valid.length === prev.length ? prev : valid;
+    }), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [activeRemoteMenu, setActiveRemoteMenu] = useState<NearbyRemotePlayer | null>(null);
 
   // Voice chat state (V0.4)
@@ -327,7 +334,7 @@ export default function App() {
         engineRef.current?.updateRemoteProfile(p.id, p.displayName, p.appearance, p.equipped);
       },
       onPlayerEmote: (e) => {
-        engineRef.current?.triggerRemoteEmote(e.id, e.emote, e.emoteAt);
+        engineRef.current?.triggerRemoteEmote(e.id, e.emote, e.emoteAt, e.partnerId);
       },
       onPlayerCorrected: (pos) => {
         engineRef.current?.applyServerCorrection(pos);
@@ -729,7 +736,7 @@ export default function App() {
         <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-gradient-to-t from-[#0c131a]/88 via-[#0c131a]/48 to-[#0c131a]/42 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0f1720]/94 p-5 shadow-2xl sm:p-6">
             <p className="text-[11px] font-semibold tracking-wider text-[#e5a93c] uppercase">
-              V0.4.6 · CHARACTER & ACTIONS
+              V0.4.7 · SOCIAL LIFE & AVATARS
             </p>
             <h1
               className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl"
@@ -1593,6 +1600,8 @@ export default function App() {
       {activeModal === 'profile' && (
         <ProfileModal
           save={save}
+          mixamoSelected={Boolean(engineRef.current?.getSelectedMixamoCharacterId())}
+          connectionStatus={hud.connectionStatus}
           onUpdateAppearance={handleUpdateAppearance}
           onOpenCharacterPicker={() => setActiveModal('characters')}
           onClose={() => setActiveModal(null)}
@@ -1601,11 +1610,14 @@ export default function App() {
 
       {activeModal === 'characters' && (
         <CharacterPickerModal currentId={engineRef.current?.getSelectedMixamoCharacterId() ?? null}
+          appearance={save.appearance}
+          onChoosePreset={(id) => engineRef.current?.selectAvatarPreset(id) ?? false}
           onChoose={(id) => engineRef.current?.selectMixamoCharacter(id) ?? Promise.resolve(false)}
           onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'actions' && (
         <CharacterActionsModal actions={engineRef.current?.getAvailableMixamoActions() ?? []}
+          localActions={engineRef.current?.getLocalActions() ?? []}
           onAction={(action) => engineRef.current?.triggerLocalMixamoAction(action) ?? false}
           onCancel={() => engineRef.current?.cancelLocalMixamoAction()}
           onClose={() => setActiveModal(null)} />
