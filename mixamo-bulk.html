@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://vietnam-life-online-production.up.railway.app; form-action 'none'; base-uri 'none'">
+<title>VLO — Nhập animation hàng loạt</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#0b1219;color:#eaf0f6}*{box-sizing:border-box}body{margin:0}main{max-width:1020px;margin:auto;padding:32px 20px 60px}h1{margin:0;font-size:clamp(23px,4vw,34px);letter-spacing:-.04em}h2{font-size:18px;margin:0 0 10px}p{margin:8px 0}small,.muted{color:#9dafc1}.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}a{color:#eeb64a}section{background:#141f2b;border:1px solid #2b3b4c;border-radius:14px;padding:18px;margin:14px 0}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}input,button,select{font:inherit;background:#0b141e;color:inherit;border:1px solid #425365;border-radius:8px;padding:10px 12px}input[type=password]{width:min(100%,320px)}button{cursor:pointer;font-weight:650}button.primary{background:#f0ad2c;color:#10151c;border-color:#f0ad2c}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #f0ad2c;outline-offset:2px}.ok{color:#71d6ac}.err{color:#ff9d9d}.warn{color:#f4c777}#drop{border:1px dashed #657a8d;border-radius:10px;padding:22px 14px;background:#0f1b25;text-align:center}#drop.over{border-color:#f0ad2c;background:#26301e}#files{max-width:100%;margin:8px 0}.scroll{overflow:auto;max-height:480px}table{border-collapse:collapse;width:100%;min-width:600px}th,td{padding:10px 8px;text-align:left;border-bottom:1px solid #2b3b4c}th{color:#a7b8ca;font-weight:600;position:sticky;top:0;background:#141f2b}td select{max-width:265px;width:100%;padding:8px}td:first-child{overflow-wrap:anywhere;max-width:280px}progress{width:100%;height:12px;accent-color:#eeb64a;margin:8px 0}#notice{white-space:pre-wrap}#authMsg,#healthMsg{overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+<div class="top"><div><h1>Nhập animation hàng loạt</h1><small>Vietnam Life Online · V0.4.6</small></div><a href="https://vietnam-life-online.vercel.app/">Về game</a></div>
+<section><h2>Máy chủ & lưu trữ</h2><p id="healthMsg" role="status">Đang kết nối Railway…</p><p id="countMsg" class="muted"></p><button id="refresh">Làm mới</button></section>
+<section><h2>1. Đăng nhập quản trị</h2><form id="loginForm" class="row" autocomplete="off"><label for="passcode">Mật khẩu F9</label><input id="passcode" type="password" autocomplete="current-password" required><button id="loginBtn" class="primary" type="submit">Đăng nhập</button><button id="logoutBtn" type="button" disabled>Đăng xuất</button></form><p id="authMsg" class="muted" role="status">Mật khẩu gửi trực tiếp đến API Railway của game. Không lưu trong trình duyệt.</p></section>
+<section><h2>2. Chọn các file animation</h2><p class="muted">Giải nén gói tải từ tài khoản Mixamo rồi chọn tất cả file FBX Binary (Without Skin). Tự nhận mã hành động từ tên dạng <code>jump__Jump.fbx</code>. Không tải tệp nhân vật ở đây.</p><div id="drop"><label for="files">Kéo thả vào đây hoặc chọn nhiều tệp</label><br><input id="files" type="file" accept=".fbx" multiple></div><p id="selectionMsg" class="muted"></p><div class="scroll"><table><thead><tr><th>Tệp animation</th><th>Gán hành động</th><th>Trạng thái</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section><h2>3. Nhập vào game</h2><p class="muted">Chỉ bổ sung hành động chưa được gán, không thay thế clip cũ. Tải tuần tự lên Persistent Volume, kiểm tra manifest sau từng file. Chỉ nhập tài nguyên bạn được quyền sử dụng.</p><div class="row"><button class="primary" id="upload" disabled>Nhập hàng loạt</button><button id="stop" disabled>Dừng sau tệp hiện tại</button></div><progress id="progress" value="0" max="1"></progress><p id="notice" role="status" aria-live="polite">Chưa bắt đầu.</p></section>
+</main>
+<script>
+'use strict';
+const API='https://vietnam-life-online-production.up.railway.app';
+const ACTIONS={"idle": "Idle · Đứng yên", "walk": "Walking · Đi bộ", "run": "Running · Chạy", "sprint": "Sprinting · Chạy nhanh", "jump": "Jumping · Nhảy", "sit": "Sitting · Ngồi", "standUp": "Standing Up · Đứng dậy", "wave": "Waving · Vẫy tay", "talk": "Talking · Trò chuyện", "laugh": "Laughing · Cười", "dance": "Dancing · Nhảy múa", "clap": "Clapping · Vỗ tay", "drink": "Drinking · Uống nước", "eat": "Eating · Ăn uống", "phone": "Phone · Điện thoại", "handshake": "Handshake · Bắt tay", "drive": "Driving · Lái ô tô", "ride": "Riding · Lái xe máy", "crouch": "Crouching · Khom người", "walkBackward": "Backward Walk · Đi lùi", "climb": "Climbing · Leo trèo", "hug": "Hug · Ôm", "greet": "Greeting · Chào hỏi", "point": "Pointing · Chỉ tay", "sad": "Sad · Buồn", "cry": "Crying · Khóc", "angry": "Angry · Tức giận", "scared": "Scared · Sợ hãi", "celebrate": "Celebrate · Ăn mừng", "sleep": "Sleeping · Ngủ", "selfie": "Selfie · Chụp ảnh", "sweep": "Sweeping · Quét nhà", "mountBike": "Mount Bike · Lên xe máy", "dismountBike": "Dismount Bike · Xuống xe máy", "enterCar": "Enter Car · Vào ô tô", "exitCar": "Exit Car · Ra ô tô", "punch": "Punch · Tập đấm", "kick": "Kick · Tập đá", "pushUp": "Push Up · Chống đẩy", "exercise": "Exercise · Tập thể dục"};
+const keys=Object.keys(ACTIONS), $=id=>document.getElementById(id);
+let token='', manifest=null, health=null, rows=[], busy=false, stop=false;
+const verifiedOrigin=location.origin==='https://vietnam-life-online.vercel.app';
+function msg(el,txt,status='muted'){el.textContent=txt;el.className=status;}
+function binding(key){return manifest?.actionBindings?.[key] || '';}
+function versionOK(){const m=String(health?.version||'').match(/^(\d+)\.(\d+)\.(\d+)/);return !!m&&(Number(m[1])*1000000+Number(m[2])*1000+Number(m[3])>=4006);}
+function volumeOK(){return versionOK()&&health?.storage?.persistentStorageOk===true && health?.storage?.writable===true && health?.storageHealthy===true;}
+function setControls(){
+ $('upload').disabled=busy||!token||!verifiedOrigin||!volumeOK()||!manifest||!rows.some(r=>r.key&&!r.done&&!binding(r.key));
+ $('stop').disabled=!busy||stop;
+ for(const id of ['files','refresh','passcode','loginBtn']) $(id).disabled=busy||!verifiedOrigin||(id==='loginBtn'&&!!token)||(id==='passcode'&&!!token);
+ $('logoutBtn').disabled=!token||busy;
+ for(const r of rows) if(r.select)r.select.disabled=busy||r.done;
+}
+async function request(path,opts={}){
+ const headers=new Headers(opts.headers||{});
+ if(opts.admin){if(!token)throw Error('Chưa đăng nhập quản trị');headers.set('Authorization','Bearer '+token);}
+ let body=opts.body;
+ if(opts.json!==undefined){headers.set('Content-Type','application/json');body=JSON.stringify(opts.json);}
+ const res=await fetch(API+path,{method:opts.method||'GET',headers,body,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(90000)});
+ let data;try{data=await res.json();}catch{throw Error('HTTP '+res.status+' — phản hồi không phải JSON');}
+ if(!res.ok||data.ok===false){const e=Error('HTTP '+res.status+' — '+(data.error||data.code||'Lỗi API'));e.status=res.status;throw e;}
+ return data;
+}
+async function refresh(){
+ health=await request('/api/mixamo/health');manifest=await request('/api/mixamo/manifest');
+ if(!manifest.actionBindings||!Array.isArray(manifest.animations))throw Error('Manifest không đúng định dạng');
+ const n=keys.filter(k=>binding(k)).length;
+ msg($('healthMsg'),health.version+' · '+(volumeOK()?'Persistent Volume OK':'Cần backend V0.4.6 trở lên và Persistent Volume ghi được')+' · '+(health.storage?.storagePath||'—'),volumeOK()?'ok':'err');
+ msg($('countMsg'),n+'/40 hành động đã gán · '+(health.storage?.filesPresentCount??'?')+'/'+(health.storage?.filesDeclaredCount??'?')+' tệp hiện có (chưa kiểm tra hình ảnh 3D).');
+ setControls();return manifest;
+}
+async function manualRefresh(){
+ try{await refresh();renderRows();}catch(e){health=null;manifest=null;msg($('healthMsg'),e.message,'err');setControls();}
+}
+$('loginForm').addEventListener('submit',async e=>{
+ e.preventDefault();if(!verifiedOrigin||busy||token)return;
+ const pass=$('passcode').value;$('passcode').value='';
+ if(!pass)return;
+ $('loginBtn').disabled=true;
+ try{const r=await request('/api/assets/auth/login',{method:'POST',json:{passcode:pass}});if(typeof r.token!=='string')throw Error('Không nhận được phiên đăng nhập');token=r.token;msg($('authMsg'),'Đã đăng nhập quản trị.','ok');await manualRefresh();}
+ catch(e){msg($('authMsg'),e.message,'err');}
+ finally{setControls();}
+});
+$('logoutBtn').addEventListener('click',async()=>{try{await request('/api/assets/auth/logout',{method:'POST',admin:true,json:{}});}catch(e){msg($('notice'),'Không xác nhận được đăng xuất phía máy chủ; đã xóa phiên khỏi trang.','warn');}finally{token='';msg($('authMsg'),'Đã đăng xuất khỏi trang.');setControls();}});
+$('refresh').addEventListener('click',manualRefresh);
+function selectFiles(files){
+ if(busy)return;
+ rows=Array.from(files).filter(f=>/\.fbx$/i.test(f.name)).map(file=>{
+ const name=file.name.replace(/\.fbx$/i,'');
+ const prefix=name.split('__')[0];const key=keys.find(k=>k.toLowerCase()===prefix.toLowerCase())||'';
+ return {file,key,title:(key&&name.includes('__')?name.slice(name.indexOf('__')+2):name).replace(/_/g,' ').slice(0,60),done:false,state:''};
+ });
+ renderRows();
+}
+function renderRows(){
+ $('rows').replaceChildren();
+ for(const r of rows){
+ const tr=document.createElement('tr'),n=document.createElement('td'),action=document.createElement('td'),status=document.createElement('td');
+ n.textContent=r.file.name+' ('+(r.file.size/1048576).toFixed(2)+' MB)';
+ const s=document.createElement('select');s.setAttribute('aria-label','Hành động của '+r.file.name);
+ const empty=new Option('— Chọn hành động —','');s.add(empty);
+ for(const k of keys)s.add(new Option(ACTIONS[k]+(binding(k)?' (đã có clip)':''),k));
+ s.value=r.key;s.disabled=busy||r.done;
+ s.addEventListener('change',()=>{r.key=s.value;r.state='';renderRows();});
+ r.select=s;r.status=status;action.append(s);tr.append(n,action,status);$('rows').append(tr);
+ const st=r.state||(binding(r.key)?'Bỏ qua — đã có clip':r.key?'Sẵn sàng':'Chưa gán mã');
+ msg(status,st,r.done?'ok':st.startsWith('Lỗi')?'err':st.startsWith('Bỏ qua')?'warn':'muted');
+ }
+ msg($('selectionMsg'),rows.length+' file FBX · '+rows.filter(r=>r.key&&!binding(r.key)&&!r.done).length+' có thể nhập mới');
+ setControls();
+}
+$('files').addEventListener('change',e=>selectFiles(e.target.files));
+const drop=$('drop');drop.addEventListener('dragover',e=>{e.preventDefault();if(!busy)drop.classList.add('over');});drop.addEventListener('dragleave',()=>drop.classList.remove('over'));drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');if(!busy)selectFiles(e.dataTransfer.files);});
+const post=(path,json)=>request(path,{method:'POST',admin:true,json});
+async function uploadOne(r){
+ if(!r.key||!keys.includes(r.key))throw Error('Mã hành động không hợp lệ');
+ await refresh();
+ if(!volumeOK())throw Error('Persistent Volume không khả dụng');
+ if(binding(r.key)){r.state='Bỏ qua — đã có clip';return 'skip';}
+ if(r.file.size<=27||r.file.size>(health.maxFileBytes||104857600))throw Error('Dung lượng tệp không hợp lệ');
+ const bytes=new Uint8Array(await r.file.slice(0,23).arrayBuffer());
+ const signature=[75,97,121,100,97,114,97,32,70,66,88,32,66,105,110,97,114,121,32,32,0,26,0];
+ if(!signature.every((v,i)=>bytes[i]===v))throw Error('Chỉ hỗ trợ FBX Binary từ Mixamo');
+ // Name is unique; no existing asset is overwritten.
+ const fileName='VLO46_'+r.key+'_'+crypto.randomUUID().replace(/-/g,'').slice(0,16)+'.fbx';
+ const meta={name:r.title,actionKey:r.key,inPlace:true,bindNow:false,source:'Adobe Mixamo'};
+ let uploadId;
+ try{
+ const init=await post('/api/mixamo/upload/init',{subdir:'animations',fileName,totalBytes:r.file.size,...meta});
+ uploadId=init.uploadId;if(typeof uploadId!=='string'||!Number.isInteger(init.chunkBytes)||init.chunkBytes<=0||Math.ceil(r.file.size/init.chunkBytes)!==init.totalChunks)throw Error('Thông số phiên tải lên không hợp lệ');
+ for(let i=0;i<init.totalChunks;i++){
+ const start=i*init.chunkBytes,end=Math.min(r.file.size,start+init.chunkBytes);
+ const ack=await request('/api/mixamo/upload/chunk',{method:'POST',admin:true,headers:{'Content-Type':'application/octet-stream','X-Upload-Id':uploadId,'X-Chunk-Index':String(i)},body:r.file.slice(start,end)});
+ if(ack.bytesReceived!==end)throw Error('Máy chủ chưa xác nhận đủ dữ liệu');
+ msg(r.status,'Đang tải '+Math.floor(end/r.file.size*100)+'%','warn');
+ }
+ const result=await post('/api/mixamo/upload/complete',{uploadId,meta});uploadId=null;
+ await refresh();
+ if(result.item?.actionKey!==r.key||binding(r.key)!==result.item?.id||!manifest.animations.some(a=>a.id===result.item?.id&&a.sizeBytes===r.file.size))throw Error('Tệp đã gửi nhưng không xác nhận được liên kết hành động; kiểm tra F9 trước khi thử lại');
+ r.done=true;r.state='Đã nhập & gán';return 'ok';
+ }catch(e){
+ if(uploadId){try{await post('/api/mixamo/upload/abort',{uploadId});}catch{}}
+ throw e;
+ }
+}
+$('stop').addEventListener('click',()=>{stop=true;setControls();msg($('notice'),'Sẽ dừng sau khi tệp hiện tại hoàn tất.','warn');});
+$('upload').addEventListener('click',async()=>{
+ if(busy||!token||!verifiedOrigin||!volumeOK())return;
+ busy=true;stop=false;let ok=0,skip=0,fail=0,processed=0;
+ const tasks=rows.filter(r=>r.key&&!r.done);$('progress').max=Math.max(tasks.length,1);$('progress').value=0;setControls();
+ try{
+ for(const r of tasks){
+ if(stop)break;
+ msg(r.status,'Đang kiểm tra…','warn');
+ try{const outcome=await uploadOne(r);outcome==='ok'?ok++:skip++;}
+ catch(e){r.state='Lỗi: '+e.message;fail++;if(e.status===401||e.status===403){token='';stop=true;msg($('authMsg'),'Phiên quản trị không còn hợp lệ. Hãy đăng nhập lại.','err');}else if(!volumeOK()){stop=true;} }
+ processed++;$('progress').value=processed;renderRows();
+ msg($('notice'),processed+'/'+tasks.length+' · Đã nhập '+ok+' · Bỏ qua '+skip+' · Lỗi '+fail,fail?'warn':'muted');
+ }
+ }finally{busy=false;try{await refresh();}catch(e){health=null;msg($('healthMsg'),e.message,'err');}renderRows();msg($('notice'),(stop?'Đã dừng. ':'Hoàn tất. ')+'Đã nhập '+ok+' · Bỏ qua '+skip+' · Lỗi '+fail+'. Kiểm tra F9 và menu B trong game để xem chuyển động thực tế.',fail?'warn':'ok');}
+});
+if(!verifiedOrigin){msg($('healthMsg'),'Hãy đặt file này ở public/ trên GitHub rồi mở https://vietnam-life-online.vercel.app/mixamo-bulk.html. Trang không nhận mật khẩu nếu mở từ nơi khác.','warn');setControls();}
+else manualRefresh();
+</script>
+</body>
+</html>
