@@ -48,6 +48,12 @@ export default defineConfig(() => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: !disableHmr,
+      allowedHosts: [
+        'vietnam-life-online-production.up.railway.app',
+        '.up.railway.app',
+        'localhost',
+        '127.0.0.1',
+      ],
       // On local Windows/macOS/Linux dev, exclude large binary 3D assets from chokidar
       // to prevent EBUSY file-locking errors on .fbx/.glb uploads and save CPU/RAM.
       watch: disableHmr

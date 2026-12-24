@@ -51,6 +51,12 @@ interface MixamoHealth {
     charactersWritable: boolean;
     animationsWritable: boolean;
     texturesWritable: boolean;
+    usingPersistentVolume?: boolean;
+    volumeVarDetected?: string | null;
+    filesDeclaredCount?: number;
+    filesPresentCount?: number;
+    missingFiles?: string[];
+    caseMismatches?: Array<{ declaredUrl: string; foundUrl: string }>;
     persistenceNote: string;
   };
   adminEnvConfigured: boolean;
@@ -758,6 +764,18 @@ export function MixamoStudioModal({
     }
   };
 
+  const refreshMixamoHealth = async () => {
+    try {
+      const r = await fetch(resolveBackendApiUrl('/api/mixamo/health'), { cache: 'no-store' });
+      if (r.ok) {
+        const j = (await r.json()) as MixamoHealth;
+        if (j?.ok) setHealth(j);
+      }
+    } catch {
+      // ignore transient refresh failure
+    }
+  };
+
   const handleUploadCharacter = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!charFile) {
@@ -795,6 +813,7 @@ export function MixamoStudioModal({
     setPreviewNonce((n) => n + 1);
     setCharFile(null);
     setCharName('');
+    void refreshMixamoHealth();
     onManifestUpdated?.(result.manifest);
     setStatusMsg({
       text: `Upload thành công "${result.item.name}" (${formatBytes(charFile.size)})! Đang mở trong Preview 3D & kiểm tra skeleton...`,
@@ -834,6 +853,7 @@ export function MixamoStudioModal({
     setPreviewNonce((n) => n + 1);
     setAnimFile(null);
     setAnimName('');
+    void refreshMixamoHealth();
     onManifestUpdated?.(result.manifest);
     setStatusMsg({
       text: `Upload thành công animation "${result.item.name}" (${formatBytes(animFile.size)})${animBindNow ? ` và đã gán vào "${animActionKey}"` : ''}.`,
@@ -859,6 +879,7 @@ export function MixamoStudioModal({
       setManifest(data.manifest);
       mixamoRegistry.clearCache(url);
       setPreviewNonce((n) => n + 1);
+      void refreshMixamoHealth();
       onManifestUpdated?.(data.manifest);
       setStatusMsg({ text: `Đã xóa "${label}".`, tone: 'ok' });
     } catch (err) {
@@ -906,7 +927,7 @@ export function MixamoStudioModal({
             </div>
             <div>
               <h2 className="text-sm font-bold tracking-wide text-white">
-                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5.1 – MIXAMO PRODUCTION API FIX</span>
+                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5.2 – MIXAMO ASSET ACCESS FIX</span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 Upload phân đoạn nhị phân tối đa {health ? formatBytes(health.maxFileBytes) : '100 MB'} · Chunk{' '}
@@ -914,8 +935,23 @@ export function MixamoStudioModal({
                 {health && (
                   <span className={health.storage.charactersWritable ? ' text-emerald-400' : ' text-rose-400'}>
                     {' '}
-                    · {health.storage.charactersWritable ? 'Thư mục lưu trữ ghi OK' : 'Không ghi được thư mục'}
+                    · {health.storage.charactersWritable ? 'Ghi ổ đĩa OK' : 'Không ghi được thư mục'}
                   </span>
+                )}
+                {health?.storage?.filesDeclaredCount !== undefined && (
+                  <span
+                    className={
+                      (health.storage.missingFiles?.length ?? 0) === 0
+                        ? ' text-emerald-400'
+                        : ' text-amber-300'
+                    }
+                  >
+                    {' '}
+                    · Tệp thực tế: {health.storage.filesPresentCount ?? 0}/{health.storage.filesDeclaredCount}
+                  </span>
+                )}
+                {health?.storage?.usingPersistentVolume && (
+                  <span className="text-emerald-300"> · Persistent Volume</span>
                 )}
                 {getBackendBaseUrl() && (
                   <span className="text-sky-300/90"> · API: {getBackendBaseUrl()}</span>
@@ -1087,6 +1123,22 @@ export function MixamoStudioModal({
                     style={{ width: `${uploadProgress.percent}%` }}
                   />
                 </div>
+              </div>
+            )}
+
+            {health?.storage?.missingFiles && health.storage.missingFiles.length > 0 && (
+              <div className="mx-5 mt-3 rounded-xl border border-amber-500/45 bg-amber-500/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200">
+                <p className="font-semibold text-amber-300">
+                  Phát hiện {health.storage.missingFiles.length} tệp có trong manifest nhưng CHƯA có mặt trên đĩa máy chủ:
+                </p>
+                <p className="mt-1 break-all font-mono text-[10px] text-amber-100/90">
+                  {health.storage.missingFiles.join(' · ')}
+                </p>
+                <p className="mt-1 text-amber-200/85">
+                  Hãy upload lại đúng tệp <code>.fbx</code> qua bảng Upload bên phải (hoặc tab Animation).{' '}
+                  {!health.storage.usingPersistentVolume &&
+                    'Khuyến nghị gắn Railway Persistent Volume để tệp không bị mất khi redeploy.'}
+                </p>
               </div>
             )}
 
