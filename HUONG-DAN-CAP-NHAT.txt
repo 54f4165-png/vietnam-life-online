@@ -1,0 +1,30 @@
+VIETNAM LIFE ONLINE V0.4.6 – CHARACTER & ACTIONS
+Bản nâng cấp thử nghiệm (patch), dựa trên ZIP V0.4.5.3 đã gửi.
+
+CÁCH CẬP NHẬT KHÔNG DÙNG LOCALHOST
+1. Giải nén ZIP này vào thư mục mới. Bên trong có thư mục PATCH và file hướng dẫn này.
+2. Mở repository GitHub 54f4165-png/vietnam-life-online. Tạo nhánh mới từ main, ví dụ test/v0.4.6. Không ghi đè main ngay.
+3. Vào nhánh mới > Add file > Upload files. Kéo các mục BÊN TRONG thư mục PATCH (src, index.html, server.ts) vào trang upload ở thư mục gốc của repository, không upload cả thư mục PATCH. Kiểm tra đường dẫn trên giao diện trước khi commit.
+   Nếu giao diện web không nhận thư mục, dùng GitHub Desktop: clone repository, checkout nhánh test/v0.4.6, chép nội dung PATCH vào thư mục gốc dự án, đồng ý thay thế tệp, commit và push nhánh. Không cần chạy localhost.
+4. Đợi Vercel build Preview. Trong Railway, kiểm tra build của nhánh thử nghiệm nếu bạn có môi trường staging. KHÔNG gắn cùng Volume dữ liệu sản xuất cho một dịch vụ thử nghiệm khác. Nếu không có backend thử nghiệm, giữ main cho đến khi preview frontend build thành công. Backend cũ không hỗ trợ hug và 22 mã mới; không coi chỉ preview frontend là test đầy đủ.
+5. Khi sẵn sàng, merge nhánh test vào main. Vercel và Railway sẽ deploy nếu đã liên kết auto deploy. Theo dõi build logs cả hai. Không đổi biến môi trường, đường dẫn lưu trữ hoặc Volume.
+6. Nếu có lỗi, revert commit merge. Không xóa Volume và không reset dữ liệu.
+7. Mở https://vietnam-life-online-production.up.railway.app/api/mixamo/health kiểm tra version 0.4.6-character-actions, persistentStorageStatus verified và 4 file gốc vẫn còn. Mở https://vietnam-life-online.vercel.app.
+
+THỬ NGHIỆM
+- Vào game, bấm Nhân vật > Chọn mô hình nhân vật 3D: hiển thị model Player/Dùng chung, lọc Nam/Nữ, preview và kiểm tra idle/walk/run, lưu lựa chọn trên trình duyệt.
+- Bấm B hoặc Hành động: 40 mục, 5 nhóm; chỉ clip tương thích đã nạp có thể sử dụng. Hành động tự động theo di chuyển/xe hoặc cần logic ngữ cảnh không mở bằng menu.
+- F9: chọn Animation, upload/bind clip mới; danh sách đủ 40 mã; Checklist thêm các mục còn thiếu.
+- Khuyến nghị upload từng nhân vật mới theo vai trò Player hoặc Dùng chung, tên tệp duy nhất, FBX Binary With Skin, sử dụng tài nguyên mà bạn có quyền dùng. Clip mới: FBX Binary Without Skin, 30 FPS, In Place nếu có. Không ghi đè Character.fbx hoặc các clip gốc.
+- Giữ tab game thứ hai (hoặc cửa sổ ẩn danh) để test đồng bộ đổi model, animation, kết bạn, chat, đi lại, xe, lời mời bắt tay/ôm.
+- Các action ôm/bắt tay chỉ phát khi đối phương đồng ý; không có pair positioning/IK. Không có logic combat, leo trèo hoặc điều khiển xe mới, các mã mới chỉ hỗ trợ clip animation.
+- Nếu chưa có model/clip tương ứng, trạng thái Chưa có clip là bình thường. Không thêm asset 3D thật vào ZIP này.
+
+KIỂM TRA ĐÃ THỰC HIỆN
+- 40 mã duy nhất, nhất quán giữa types, catalog, server và menu.
+- Parser Node kiểm tra được server.ts và bốn tệp TS logic chính.
+- So sánh byte: toàn bộ public/, backups/, package.json, package-lock.json, railway.json, nixpacks.toml và .env.example không đổi, không xóa file gốc.
+- Chưa chạy npm build/tsc/WebGL/Multiplayer trực tiếp. npm ci trong môi trường kiểm tra báo lockfile thiếu optional dependencies; npm install offline báo thiếu xmlhttprequest-ssl. Không sửa lockfile hoặc cấu hình build của bản đang hoạt động. Nếu CI thực tế báo thiếu lockfile cần xử lý riêng bằng đúng Node/npm của môi trường deploy và npm install tạo lock mới, không ép --force.
+- Không trực tiếp thay đổi repository, Vercel, Railway hay Volume.
+
+PATCH CHỈ GỒM 12 TỆP MÃ NGUỒN ĐÃ SỬA/THÊM. KHÔNG CHỨA .ENV, MẬT KHẨU, API KEY, FBX HOẶC MANIFEST PRODUCTION.
