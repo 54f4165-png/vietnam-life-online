@@ -47,18 +47,34 @@ interface MixamoHealth {
   maxFileBytes: number;
   chunkBytes: number;
   storage: {
+    storagePath?: string;
+    manifestPath?: string;
+    storageSource?: string;
+    persistentStorageStatus?: 'verified' | 'local-disk' | 'error';
+    persistentStorageOk?: boolean;
+    writable?: boolean;
     rootWritable: boolean;
     charactersWritable: boolean;
     animationsWritable: boolean;
     texturesWritable: boolean;
+    uploadsWritable?: boolean;
+    configWritable?: boolean;
     usingPersistentVolume?: boolean;
     volumeVarDetected?: string | null;
+    volumeStatus?: {
+      expected: boolean;
+      mounted: boolean;
+      mountPath: string | null;
+      verified: boolean;
+      error: string | null;
+    };
     filesDeclaredCount?: number;
     filesPresentCount?: number;
     missingFiles?: string[];
     caseMismatches?: Array<{ declaredUrl: string; foundUrl: string }>;
     persistenceNote: string;
   };
+  storageHealthy?: boolean;
   adminEnvConfigured: boolean;
   multiplayerRequiredForUpload: boolean;
 }
@@ -789,14 +805,20 @@ export function MixamoStudioModal({
     }
     setBusy(true);
     setStatusMsg({ text: `Đang tải "${charFile.name}" (${formatBytes(charFile.size)} · ${headerCheck.format}) lên máy chủ...`, tone: 'info' });
+    const relinkChar = manifest?.characters.find(
+      (c) =>
+        c.url.toLowerCase().endsWith(`/${charFile.name.toLowerCase()}`) ||
+        c.name.toLowerCase() === (charName.trim() || charFile.name.replace(/\.[^.]+$/, '')).toLowerCase()
+    );
     const result = await uploadMixamoFileChunked(charFile, 'characters', {
-      name: charName.trim() || charFile.name.replace(/\.[^.]+$/, ''),
-      gender: charRole === 'npc_female' ? 'female' : charRole === 'npc_male' ? 'male' : charGender,
-      role: charRole,
-      heightMeters: (charRole === 'npc_female' || charGender === 'female') ? 1.66 : 1.74,
-      scale: 1,
-      rotationY: 0,
-      offsetY: 0,
+      relinkId: relinkChar?.id,
+      name: relinkChar?.name || charName.trim() || charFile.name.replace(/\.[^.]+$/, ''),
+      gender: relinkChar?.gender || (charRole === 'npc_female' ? 'female' : charRole === 'npc_male' ? 'male' : charGender),
+      role: relinkChar?.role || charRole,
+      heightMeters: relinkChar?.heightMeters || ((charRole === 'npc_female' || charGender === 'female') ? 1.66 : 1.74),
+      scale: relinkChar?.scale || 1,
+      rotationY: relinkChar?.rotationY || 0,
+      offsetY: relinkChar?.offsetY || 0,
       hasSkin: true,
     });
     setBusy(false);
@@ -834,11 +856,15 @@ export function MixamoStudioModal({
     }
     setBusy(true);
     setStatusMsg({ text: `Đang tải animation "${animFile.name}" (${formatBytes(animFile.size)} · ${headerCheck.format})...`, tone: 'info' });
+    const relinkAnim = manifest?.animations.find(
+      (a) => a.url.toLowerCase().endsWith(`/${animFile.name.toLowerCase()}`)
+    );
     const result = await uploadMixamoFileChunked(animFile, 'animations', {
-      name: animName.trim() || animFile.name.replace(/\.[^.]+$/, ''),
-      actionKey: animActionKey,
+      relinkId: relinkAnim?.id,
+      name: relinkAnim?.name || animName.trim() || animFile.name.replace(/\.[^.]+$/, ''),
+      actionKey: relinkAnim?.actionKey || animActionKey,
       inPlace: animInPlace,
-      bindNow: animBindNow && animTargetGroup === 'global',
+      bindNow: (animBindNow && animTargetGroup === 'global') || Boolean(relinkAnim),
     });
     setBusy(false);
 
@@ -927,15 +953,33 @@ export function MixamoStudioModal({
             </div>
             <div>
               <h2 className="text-sm font-bold tracking-wide text-white">
-                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5.2 – MIXAMO ASSET ACCESS FIX</span>
+                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5.3 – PERSISTENT MIXAMO ASSET STORAGE</span>
               </h2>
               <p className="text-[11px] text-slate-400">
-                Upload phân đoạn nhị phân tối đa {health ? formatBytes(health.maxFileBytes) : '100 MB'} · Chunk{' '}
-                {health ? formatBytes(health.chunkBytes) : '4 MB'} · FBX / GLB / GLTF
+                Max {health ? formatBytes(health.maxFileBytes) : '100 MB'} · Chunk{' '}
+                {health ? formatBytes(health.chunkBytes) : '4 MB'} ·{' '}
+                {health?.storage?.storagePath ? (
+                  <span className="font-mono text-slate-300">{health.storage.storagePath}</span>
+                ) : (
+                  'FBX / GLB / GLTF'
+                )}
                 {health && (
-                  <span className={health.storage.charactersWritable ? ' text-emerald-400' : ' text-rose-400'}>
+                  <span
+                    className={
+                      health.storage.persistentStorageStatus === 'verified'
+                        ? ' text-emerald-400'
+                        : health.storage.persistentStorageStatus === 'error'
+                          ? ' text-rose-400'
+                          : ' text-amber-300'
+                    }
+                  >
                     {' '}
-                    · {health.storage.charactersWritable ? 'Ghi ổ đĩa OK' : 'Không ghi được thư mục'}
+                    ·{' '}
+                    {health.storage.persistentStorageStatus === 'verified'
+                      ? 'Persistent Volume OK'
+                      : health.storage.persistentStorageStatus === 'error'
+                        ? 'Lỗi Volume'
+                        : 'Local Disk'}
                   </span>
                 )}
                 {health?.storage?.filesDeclaredCount !== undefined && (
@@ -950,8 +994,11 @@ export function MixamoStudioModal({
                     · Tệp thực tế: {health.storage.filesPresentCount ?? 0}/{health.storage.filesDeclaredCount}
                   </span>
                 )}
-                {health?.storage?.usingPersistentVolume && (
-                  <span className="text-emerald-300"> · Persistent Volume</span>
+                {health && (
+                  <span className={health.storage.writable ?? health.storage.charactersWritable ? ' text-emerald-400' : ' text-rose-400'}>
+                    {' '}
+                    · {health.storage.writable ?? health.storage.charactersWritable ? 'Ghi OK' : 'Không ghi được'}
+                  </span>
                 )}
                 {getBackendBaseUrl() && (
                   <span className="text-sky-300/90"> · API: {getBackendBaseUrl()}</span>
@@ -1129,15 +1176,15 @@ export function MixamoStudioModal({
             {health?.storage?.missingFiles && health.storage.missingFiles.length > 0 && (
               <div className="mx-5 mt-3 rounded-xl border border-amber-500/45 bg-amber-500/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200">
                 <p className="font-semibold text-amber-300">
-                  Phát hiện {health.storage.missingFiles.length} tệp có trong manifest nhưng CHƯA có mặt trên đĩa máy chủ:
+                  Phát hiện {health.storage.missingFiles.length} tệp có trong manifest nhưng CHƯA có mặt tại{' '}
+                  <code className="font-mono">{health.storage.storagePath || 'ổ đĩa máy chủ'}</code>:
                 </p>
                 <p className="mt-1 break-all font-mono text-[10px] text-amber-100/90">
                   {health.storage.missingFiles.join(' · ')}
                 </p>
                 <p className="mt-1 text-amber-200/85">
-                  Hãy upload lại đúng tệp <code>.fbx</code> qua bảng Upload bên phải (hoặc tab Animation).{' '}
-                  {!health.storage.usingPersistentVolume &&
-                    'Khuyến nghị gắn Railway Persistent Volume để tệp không bị mất khi redeploy.'}
+                  Upload lại đúng tên tệp (<code>Character.fbx</code>, <code>Idle.fbx</code>, <code>Walking.fbx</code>,{' '}
+                  <code>Running.fbx</code>) — hệ thống sẽ <strong>tự liên kết lại với bản ghi cũ</strong>, không tạo nhân vật trùng lặp.
                 </p>
               </div>
             )}

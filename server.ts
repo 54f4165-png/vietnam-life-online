@@ -913,22 +913,65 @@ async function startServer() {
   // =========================================================================
   const DEFAULT_MIXAMO_ROOT = path.resolve(ASSETS_ROOT, 'mixamo');
   const DEFAULT_MIXAMO_MANIFEST_PATH = path.resolve(DEFAULT_MIXAMO_ROOT, 'config', 'manifest.json');
-  const MIXAMO_VOLUME_VAR = process.env.MIXAMO_STORAGE_DIR?.trim()
-    ? 'MIXAMO_STORAGE_DIR'
-    : process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim()
-      ? 'RAILWAY_VOLUME_MOUNT_PATH'
-      : null;
-  const MIXAMO_ROOT = process.env.MIXAMO_STORAGE_DIR?.trim()
-    ? path.resolve(process.env.MIXAMO_STORAGE_DIR.trim())
-    : process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim()
-      ? path.resolve(process.env.RAILWAY_VOLUME_MOUNT_PATH.trim(), 'mixamo')
-      : DEFAULT_MIXAMO_ROOT;
-  const MIXAMO_IS_EXTERNAL_VOLUME = MIXAMO_ROOT !== DEFAULT_MIXAMO_ROOT;
-  const MIXAMO_TMP_ROOT = path.resolve(MIXAMO_ROOT, '.tmp');
+  const IS_RAILWAY_RUNTIME = Boolean(
+    process.env.RAILWAY_ENVIRONMENT ||
+    process.env.RAILWAY_PROJECT_ID ||
+    process.env.RAILWAY_SERVICE_ID ||
+    process.env.RAILWAY_PUBLIC_DOMAIN
+  );
+
+  const resolveMixamoStorageConfig = () => {
+    const explicitDir = process.env.MIXAMO_STORAGE_DIR?.trim();
+    if (explicitDir) {
+      const root = path.resolve(explicitDir);
+      return {
+        root,
+        displayPath: explicitDir,
+        source: 'MIXAMO_STORAGE_DIR' as const,
+        expectsPersistentVolume: true,
+        mountPath: root,
+      };
+    }
+    const railwayMount = process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim();
+    if (railwayMount) {
+      const root = path.resolve(railwayMount, 'mixamo');
+      return {
+        root,
+        displayPath: `${railwayMount.replace(/\/+$/, '')}/mixamo`,
+        source: 'RAILWAY_VOLUME_MOUNT_PATH' as const,
+        expectsPersistentVolume: true,
+        mountPath: path.resolve(railwayMount),
+      };
+    }
+    if (IS_RAILWAY_RUNTIME && fs.existsSync('/data')) {
+      return {
+        root: path.resolve('/data', 'mixamo'),
+        displayPath: '/data/mixamo',
+        source: 'railway-default-data-volume' as const,
+        expectsPersistentVolume: true,
+        mountPath: '/data',
+      };
+    }
+    return {
+      root: DEFAULT_MIXAMO_ROOT,
+      displayPath: 'public/assets/mixamo',
+      source: 'local-disk' as const,
+      expectsPersistentVolume: false,
+      mountPath: null as string | null,
+    };
+  };
+
+  const MIXAMO_STORAGE = resolveMixamoStorageConfig();
+  const MIXAMO_ROOT = MIXAMO_STORAGE.root;
+  const MIXAMO_IS_EXTERNAL_VOLUME = MIXAMO_STORAGE.expectsPersistentVolume;
+  const MIXAMO_UPLOADS_ROOT = path.resolve(MIXAMO_ROOT, 'uploads');
+  const MIXAMO_TMP_ROOT = MIXAMO_UPLOADS_ROOT; // Chunk upload staging inside uploads/
   const MIXAMO_MANIFEST_PATH = path.resolve(MIXAMO_ROOT, 'config', 'manifest.json');
+  const MIXAMO_MANIFEST_DISPLAY_PATH = `${MIXAMO_STORAGE.displayPath}/config/manifest.json`;
   const MIXAMO_ALLOWED_SUBDIRS = new Set(['characters', 'animations', 'textures']);
+  const MIXAMO_REQUIRED_DIRS = ['characters', 'animations', 'textures', 'uploads', 'config'] as const;
   const MAX_MIXAMO_BYTES = 100 * 1024 * 1024; // 100 MB per FBX/GLB
-  const MIXAMO_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB raw binary chunks (safe under Cloud Run 32 MB proxy limit)
+  const MIXAMO_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB raw binary chunks (safe under proxy limits)
   const MAX_MIXAMO_CHUNK_BYTES = 8 * 1024 * 1024; // Hard server cap per chunk
   const UPLOAD_SESSION_TTL_MS = 15 * 60 * 1000;
 
@@ -952,24 +995,39 @@ async function startServer() {
 
   const mixamoUploadSessions = new Map<string, ChunkUploadSession>();
 
-  const ensureMixamoDirs = () => {
-    ['characters', 'animations', 'textures', 'config', '.tmp'].forEach((d) => {
-      fs.mkdirSync(path.resolve(MIXAMO_ROOT, d), { recursive: true });
-    });
-    // Non-destructive seed: when mounting a fresh Persistent Volume, copy bundled manifest once if missing
-    if (
-      MIXAMO_IS_EXTERNAL_VOLUME &&
-      !fs.existsSync(MIXAMO_MANIFEST_PATH) &&
-      fs.existsSync(DEFAULT_MIXAMO_MANIFEST_PATH)
-    ) {
-      try {
-        fs.copyFileSync(DEFAULT_MIXAMO_MANIFEST_PATH, MIXAMO_MANIFEST_PATH, fs.constants.COPYFILE_EXCL);
-      } catch {
-        // ignore if created concurrently
+  const ensureMixamoDirs = (): { ok: boolean; error: string | null } => {
+    try {
+      if (MIXAMO_STORAGE.mountPath && MIXAMO_STORAGE.expectsPersistentVolume) {
+        if (!fs.existsSync(MIXAMO_STORAGE.mountPath) || !fs.statSync(MIXAMO_STORAGE.mountPath).isDirectory()) {
+          return {
+            ok: false,
+            error: `Persistent Volume mount "${MIXAMO_STORAGE.mountPath}" không tồn tại hoặc không phải thư mục.`,
+          };
+        }
       }
+      for (const d of MIXAMO_REQUIRED_DIRS) {
+        fs.mkdirSync(path.resolve(MIXAMO_ROOT, d), { recursive: true });
+      }
+      // Non-destructive seed: copy bundled manifest.json once ONLY if Volume manifest does not exist yet
+      if (
+        MIXAMO_IS_EXTERNAL_VOLUME &&
+        !fs.existsSync(MIXAMO_MANIFEST_PATH) &&
+        fs.existsSync(DEFAULT_MIXAMO_MANIFEST_PATH)
+      ) {
+        try {
+          fs.copyFileSync(DEFAULT_MIXAMO_MANIFEST_PATH, MIXAMO_MANIFEST_PATH, fs.constants.COPYFILE_EXCL);
+        } catch {
+          // ignore if created concurrently
+        }
+      }
+      return { ok: true, error: null };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Không thể khởi tạo thư mục lưu trữ Mixamo.',
+      };
     }
   };
-  ensureMixamoDirs();
 
   const canWriteDir = (dirPath: string): boolean => {
     try {
@@ -979,6 +1037,89 @@ async function startServer() {
       return false;
     }
   };
+
+  const probeMixamoStorage = () => {
+    const ensure = ensureMixamoDirs();
+    const mountExists = MIXAMO_STORAGE.mountPath
+      ? (() => {
+          try {
+            return fs.existsSync(MIXAMO_STORAGE.mountPath!) && fs.statSync(MIXAMO_STORAGE.mountPath!).isDirectory();
+          } catch {
+            return false;
+          }
+        })()
+      : false;
+
+    const dirs: Record<(typeof MIXAMO_REQUIRED_DIRS)[number], boolean> = {
+      characters: false,
+      animations: false,
+      textures: false,
+      uploads: false,
+      config: false,
+    };
+
+    if (!ensure.ok) {
+      return {
+        persistentStorageStatus: 'error' as const,
+        persistentStorageOk: false,
+        writable: false,
+        mountExists,
+        dirs,
+        error: ensure.error,
+      };
+    }
+
+    for (const d of MIXAMO_REQUIRED_DIRS) {
+      dirs[d] = canWriteDir(path.resolve(MIXAMO_ROOT, d));
+    }
+
+    let probePassed = false;
+    let probeError: string | null = null;
+    const probeFile = path.resolve(MIXAMO_UPLOADS_ROOT, `.vlo-probe-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+    const probeToken = `vlo-${Date.now()}`;
+    try {
+      fs.writeFileSync(probeFile, probeToken, 'utf8');
+      const readBack = fs.readFileSync(probeFile, 'utf8');
+      probePassed = readBack === probeToken;
+      if (!probePassed) probeError = 'Dữ liệu kiểm tra ghi/đọc trên Volume không khớp.';
+    } catch (err) {
+      probeError = err instanceof Error ? err.message : 'Lỗi kiểm tra ghi/đọc trên ổ đĩa lưu trữ.';
+    } finally {
+      try {
+        if (fs.existsSync(probeFile)) fs.unlinkSync(probeFile);
+      } catch {
+        // ignore cleanup error
+      }
+    }
+
+    const allDirsWritable = MIXAMO_REQUIRED_DIRS.every((d) => dirs[d]);
+    const writable = probePassed && allDirsWritable;
+
+    if (MIXAMO_STORAGE.expectsPersistentVolume) {
+      return {
+        persistentStorageStatus: writable && mountExists ? ('verified' as const) : ('error' as const),
+        persistentStorageOk: writable && mountExists,
+        writable,
+        mountExists,
+        dirs,
+        error: writable && mountExists ? null : probeError || 'Volume chưa sẵn sàng ghi dữ liệu.',
+      };
+    }
+
+    return {
+      persistentStorageStatus: writable ? ('local-disk' as const) : ('error' as const),
+      persistentStorageOk: false,
+      writable,
+      mountExists: false,
+      dirs,
+      error: writable ? null : probeError || 'Thư mục lưu trữ cục bộ không có quyền ghi.',
+    };
+  };
+
+  const bootProbe = probeMixamoStorage();
+  console.log(
+    `[MixamoStorage] path=${MIXAMO_STORAGE.displayPath} source=${MIXAMO_STORAGE.source} status=${bootProbe.persistentStorageStatus} writable=${bootProbe.writable}${bootProbe.error ? ` error="${bootProbe.error}"` : ''}`
+  );
 
   const cleanupStaleUploads = () => {
     const now = Date.now();
@@ -997,6 +1138,7 @@ async function startServer() {
   uploadCleanupTimer.unref?.();
 
   // Safely resolve a public /assets/mixamo/* relative path strictly within allowed subdirectories.
+  // Never serves /uploads, /.tmp, dotfiles, or paths outside MIXAMO_ROOT.
   const resolvePublicMixamoFile = (rawUrlPath: string): { abs: string; relPosix: string } | null => {
     let decoded = '';
     try {
@@ -1012,6 +1154,7 @@ async function startServer() {
     if (segments.length < 2) return null;
     if (segments.some((s) => s.startsWith('.'))) return null;
     const topDir = segments[0];
+    if (topDir === 'uploads') return null;
     const isAllowed =
       MIXAMO_ALLOWED_SUBDIRS.has(topDir) ||
       (topDir === 'config' && segments.length === 2 && segments[1] === 'manifest.json');
@@ -1025,20 +1168,6 @@ async function startServer() {
       }
     } catch {
       // ignore stat errors
-    }
-
-    // Read-only fallback to bundled public/assets/mixamo when using an external volume
-    if (MIXAMO_IS_EXTERNAL_VOLUME) {
-      const fallbackAbs = path.resolve(DEFAULT_MIXAMO_ROOT, ...segments);
-      if (fallbackAbs.startsWith(DEFAULT_MIXAMO_ROOT + path.sep)) {
-        try {
-          if (fs.existsSync(fallbackAbs) && fs.statSync(fallbackAbs).isFile()) {
-            return { abs: fallbackAbs, relPosix: segments.join('/') };
-          }
-        } catch {
-          // ignore
-        }
-      }
     }
     return null;
   };
@@ -1070,8 +1199,8 @@ async function startServer() {
   };
 
   // Serve public Mixamo game assets (characters, animations, textures, config/manifest.json)
-  // without requiring admin passcode. Strictly blocks .tmp/dotfiles/traversal and ALWAYS returns
-  // clean JSON 404 on missing files so requests never fall through into Vite middleware (403).
+  // directly from MIXAMO_ROOT without requiring admin passcode. Strictly blocks /uploads, .tmp,
+  // dotfiles, and path traversal, and NEVER silently falls back to ephemeral disk or Vite middleware.
   app.use('/assets/mixamo', (req, res, next) => {
     if (req.method === 'OPTIONS') {
       setMixamoStaticHeaders(req, res);
@@ -1082,7 +1211,7 @@ async function startServer() {
       res.status(405).json({ ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Chỉ hỗ trợ GET/HEAD cho tài nguyên tĩnh.' });
       return;
     }
-    if (req.path.startsWith('/.tmp') || req.path.includes('/.')) {
+    if (req.path.startsWith('/.tmp') || req.path.startsWith('/uploads') || req.path.includes('/.')) {
       res.status(403).json({ ok: false, code: 'ASSET_PATH_FORBIDDEN', error: 'Không được phép truy cập thư mục nội bộ.' });
       return;
     }
@@ -1090,9 +1219,16 @@ async function startServer() {
     if (req.path.endsWith('manifest.json')) {
       res.setHeader('Cache-Control', 'no-cache');
     }
+    if (MIXAMO_STORAGE.expectsPersistentVolume && !probeMixamoStorage().mountExists) {
+      res.status(503).json({
+        ok: false,
+        code: 'STORAGE_VOLUME_UNAVAILABLE',
+        error: 'Persistent Volume trên máy chủ hiện chưa được gắn hoặc gặp sự cố. Không fallback sang ổ đĩa tạm.',
+      });
+      return;
+    }
     const resolved = resolvePublicMixamoFile(req.path);
     if (!resolved) {
-      // Check case-insensitive match hint on Linux without leaking server filesystem paths
       let caseHint: string | null = null;
       const segs = req.path.replace(/^\/+/, '').split('/').filter(Boolean);
       if (segs.length === 2 && MIXAMO_ALLOWED_SUBDIRS.has(segs[0])) {
@@ -1112,7 +1248,7 @@ async function startServer() {
         code: 'ASSET_FILE_NOT_FOUND',
         error: caseHint
           ? `Không tìm thấy đúng tên phân biệt hoa/thường trên Linux. Tìm thấy tệp gần giống: ${caseHint}`
-          : 'Tệp tài nguyên chưa tồn tại trên ổ đĩa máy chủ. Hãy upload lại tệp qua Mixamo Studio (F9).',
+          : 'Tệp tài nguyên chưa tồn tại trên ổ đĩa lưu trữ. Hãy upload lại tệp qua Mixamo Studio (F9).',
         path: `/assets/mixamo${req.path}`,
         ...(caseHint ? { caseMismatchHint: caseHint } : {}),
       });
@@ -1122,20 +1258,10 @@ async function startServer() {
     if (ct) res.setHeader('Content-Type', ct);
     next();
   }, express.static(MIXAMO_ROOT, { maxAge: 0, etag: true, dotfiles: 'ignore', fallthrough: true }), (req, res) => {
-    // Read-only fallback serve when MIXAMO_ROOT is an external Persistent Volume
-    if (MIXAMO_IS_EXTERNAL_VOLUME) {
-      const resolved = resolvePublicMixamoFile(req.path);
-      if (resolved) {
-        const ct = getMixamoContentType(resolved.abs);
-        if (ct) res.setHeader('Content-Type', ct);
-        res.sendFile(resolved.abs);
-        return;
-      }
-    }
     res.status(404).json({
       ok: false,
       code: 'ASSET_FILE_NOT_FOUND',
-      error: 'Tệp tài nguyên không tồn tại trên ổ đĩa máy chủ.',
+      error: 'Tệp tài nguyên không tồn tại trên ổ đĩa lưu trữ.',
       path: `/assets/mixamo${req.path}`,
     });
   });
@@ -1163,7 +1289,10 @@ async function startServer() {
   };
 
   const writeMixamoManifest = (manifest: Record<string, unknown>) => {
-    ensureMixamoDirs();
+    const ensured = ensureMixamoDirs();
+    if (!ensured.ok) {
+      throw new Error(ensured.error || 'Persistent Volume không khả dụng để lưu manifest.');
+    }
     manifest.updatedAt = new Date().toISOString();
     const tmpManifest = `${MIXAMO_MANIFEST_PATH}.${process.pid}.tmp`;
     fs.writeFileSync(tmpManifest, JSON.stringify(manifest, null, 2));
@@ -1171,7 +1300,7 @@ async function startServer() {
   };
 
   const isSafeMixamoUrl = (u: unknown): u is string =>
-    typeof u === 'string' && /^\/assets\/mixamo\/(?!\.tmp)[a-zA-Z0-9._\-/]+$/.test(u) && !u.includes('..');
+    typeof u === 'string' && /^\/assets\/mixamo\/(?!\.tmp|uploads)[a-zA-Z0-9._\-/]+$/.test(u) && !u.includes('..');
 
   const sanitizeMixamoUploadTarget = (rawSubdir: unknown, rawFileName: unknown) => {
     const subdir = typeof rawSubdir === 'string' ? rawSubdir.trim() : '';
@@ -1212,6 +1341,11 @@ async function startServer() {
     };
   };
 
+  const fileExistsForUrl = (url: unknown): boolean => {
+    if (typeof url !== 'string' || !url.startsWith('/assets/mixamo/')) return false;
+    return Boolean(resolvePublicMixamoFile(url.replace(/^\/assets\/mixamo/, '')));
+  };
+
   const registerMixamoUploadedAsset = (
     target: { subdir: 'characters' | 'animations' | 'textures'; safeName: string; ext: string; publicUrl: string },
     sizeBytes: number,
@@ -1219,80 +1353,135 @@ async function startServer() {
   ) => {
     const manifest = readMixamoManifest();
     const itemId = `${target.subdir === 'characters' ? 'char' : target.subdir === 'animations' ? 'anim' : 'tex'}-${crypto.randomUUID().slice(0, 8)}`;
+    const relinkId = typeof meta.relinkId === 'string' && meta.relinkId.trim() ? meta.relinkId.trim() : null;
 
     if (target.subdir === 'characters') {
       const chars = Array.isArray(manifest.characters) ? (manifest.characters as Array<Record<string, unknown>>) : [];
-      const existing = chars.find((c) => c.url === target.publicUrl);
+      const wantedNameLower = (sanitizeText(meta.name, 60) || target.safeName.replace(/\.[^.]+$/, '')).toLowerCase();
+      const targetUrlLower = target.publicUrl.toLowerCase();
+
+      // Match existing entry to avoid duplicates when restoring Character.fbx (REMY)
+      const existing =
+        (relinkId ? chars.find((c) => c.id === relinkId) : undefined) ||
+        chars.find((c) => c.url === target.publicUrl) ||
+        chars.find((c) => typeof c.url === 'string' && c.url.toLowerCase() === targetUrlLower) ||
+        chars.find(
+          (c) =>
+            typeof c.name === 'string' &&
+            c.name.toLowerCase() === wantedNameLower &&
+            !fileExistsForUrl(c.url)
+        );
+
+      const existingId = typeof existing?.id === 'string' ? existing.id : null;
       const validRole =
         meta.role === 'player' || meta.role === 'npc_male' || meta.role === 'npc_female' || meta.role === 'all'
           ? meta.role
-          : 'player';
+          : existing?.role === 'player' || existing?.role === 'npc_male' || existing?.role === 'npc_female' || existing?.role === 'all'
+            ? existing.role
+            : 'player';
+      const entryId = existingId || itemId;
       const entry: Record<string, unknown> = {
-        id: typeof existing?.id === 'string' ? existing.id : itemId,
-        name: sanitizeText(meta.name, 60) || target.safeName.replace(/\.[^.]+$/, ''),
-        gender: meta.gender === 'female' ? 'female' : 'male',
+        id: entryId,
+        name: existingId && typeof existing?.name === 'string'
+          ? (sanitizeText(meta.name, 60) || existing.name)
+          : (sanitizeText(meta.name, 60) || target.safeName.replace(/\.[^.]+$/, '')),
+        gender: existingId && (existing?.gender === 'female' || existing?.gender === 'male')
+          ? (meta.gender === 'female' || meta.gender === 'male' ? meta.gender : existing.gender)
+          : (meta.gender === 'female' ? 'female' : 'male'),
         role: validRole,
         url: target.publicUrl,
         format: target.ext.slice(1),
         sizeBytes,
-        scale: isFiniteNum(meta.scale) ? clamp(meta.scale, 0.01, 10) : 1,
-        heightMeters: isFiniteNum(meta.heightMeters) ? clamp(meta.heightMeters, 1.0, 2.3) : 1.72,
-        rotationY: isFiniteNum(meta.rotationY) ? meta.rotationY : 0,
-        offsetY: isFiniteNum(meta.offsetY) ? clamp(meta.offsetY, -1.5, 1.5) : 0,
-        boneCount: isFiniteNum(meta.boneCount) ? Math.max(0, Math.round(meta.boneCount)) : 0,
-        skinnedMeshCount: isFiniteNum(meta.skinnedMeshCount) ? Math.max(0, Math.round(meta.skinnedMeshCount)) : 0,
+        scale: isFiniteNum(existing?.scale) ? existing.scale : (isFiniteNum(meta.scale) ? clamp(meta.scale, 0.01, 10) : 1),
+        heightMeters: isFiniteNum(existing?.heightMeters) ? existing.heightMeters : (isFiniteNum(meta.heightMeters) ? clamp(meta.heightMeters, 1.0, 2.3) : 1.72),
+        rotationY: isFiniteNum(existing?.rotationY) ? existing.rotationY : (isFiniteNum(meta.rotationY) ? meta.rotationY : 0),
+        offsetY: isFiniteNum(existing?.offsetY) ? existing.offsetY : (isFiniteNum(meta.offsetY) ? clamp(meta.offsetY, -1.5, 1.5) : 0),
+        boneCount: isFiniteNum(existing?.boneCount) && existing.boneCount > 0
+          ? existing.boneCount
+          : (isFiniteNum(meta.boneCount) ? Math.max(0, Math.round(meta.boneCount)) : 0),
+        skinnedMeshCount: isFiniteNum(existing?.skinnedMeshCount) && existing.skinnedMeshCount > 0
+          ? existing.skinnedMeshCount
+          : (isFiniteNum(meta.skinnedMeshCount) ? Math.max(0, Math.round(meta.skinnedMeshCount)) : 0),
         hasSkin: meta.hasSkin !== false,
-        source: sanitizeText(meta.source, 60) || 'Adobe Mixamo',
-        license: sanitizeText(meta.license, 60) || 'Adobe Mixamo Free License',
+        source: (typeof existing?.source === 'string' && existing.source) || sanitizeText(meta.source, 60) || 'Adobe Mixamo',
+        license: (typeof existing?.license === 'string' && existing.license) || sanitizeText(meta.license, 60) || 'Adobe Mixamo Free License',
         status: 'ready',
         uploadedAt: new Date().toISOString(),
         animations: (existing?.animations as Record<string, string>) || {},
       };
-      manifest.characters = [...chars.filter((c) => c.url !== target.publicUrl), entry];
-      // Auto-add uploaded NPC characters into the matching NPC pool
+      manifest.characters = [...chars.filter((c) => c.id !== entryId && c.url !== target.publicUrl), entry];
+
+      // Auto-restore defaultCharacterId for player if missing or pointing to relinked REMY
+      const currentDefault = typeof manifest.defaultCharacterId === 'string' ? manifest.defaultCharacterId : null;
+      if (
+        validRole !== 'npc_male' &&
+        validRole !== 'npc_female' &&
+        (!currentDefault || currentDefault === entryId)
+      ) {
+        manifest.defaultCharacterId = entryId;
+      }
+
       if (validRole === 'npc_male') {
         const pool = Array.isArray(manifest.npcMaleCharacterIds) ? (manifest.npcMaleCharacterIds as string[]) : [];
-        if (!pool.includes(String(entry.id))) manifest.npcMaleCharacterIds = [...pool, String(entry.id)];
+        if (!pool.includes(entryId)) manifest.npcMaleCharacterIds = [...pool, entryId];
       } else if (validRole === 'npc_female') {
         const pool = Array.isArray(manifest.npcFemaleCharacterIds) ? (manifest.npcFemaleCharacterIds as string[]) : [];
-        if (!pool.includes(String(entry.id))) manifest.npcFemaleCharacterIds = [...pool, String(entry.id)];
+        if (!pool.includes(entryId)) manifest.npcFemaleCharacterIds = [...pool, entryId];
       }
       writeMixamoManifest(manifest);
-      return { item: entry, manifest };
+      return { item: entry, manifest, relinked: Boolean(existingId) };
     }
 
     if (target.subdir === 'animations') {
       const anims = Array.isArray(manifest.animations) ? (manifest.animations as Array<Record<string, unknown>>) : [];
-      const existing = anims.find((a) => a.url === target.publicUrl);
       const rawAction = typeof meta.actionKey === 'string' ? meta.actionKey.trim() : '';
       const actionKey = MIXAMO_ACTION_KEYS.has(rawAction) ? rawAction : 'idle';
-      const entryId = typeof existing?.id === 'string' ? existing.id : itemId;
+      const targetUrlLower = target.publicUrl.toLowerCase();
+
+      // Match existing entry to avoid duplicates when restoring Idle.fbx / Walking.fbx / Running.fbx
+      const existing =
+        (relinkId ? anims.find((a) => a.id === relinkId) : undefined) ||
+        anims.find((a) => a.url === target.publicUrl) ||
+        anims.find((a) => typeof a.url === 'string' && a.url.toLowerCase() === targetUrlLower) ||
+        anims.find(
+          (a) =>
+            a.actionKey === actionKey &&
+            !fileExistsForUrl(a.url)
+        );
+
+      const existingId = typeof existing?.id === 'string' ? existing.id : null;
+      const entryId = existingId || itemId;
       const entry: Record<string, unknown> = {
         id: entryId,
-        name: sanitizeText(meta.name, 60) || target.safeName.replace(/\.[^.]+$/, ''),
-        actionKey,
+        name: existingId && typeof existing?.name === 'string'
+          ? (sanitizeText(meta.name, 60) || existing.name)
+          : (sanitizeText(meta.name, 60) || target.safeName.replace(/\.[^.]+$/, '')),
+        actionKey: (existingId && typeof existing?.actionKey === 'string' && MIXAMO_ACTION_KEYS.has(existing.actionKey))
+          ? existing.actionKey
+          : actionKey,
         url: target.publicUrl,
         format: target.ext.slice(1),
         sizeBytes,
-        durationSec: isFiniteNum(meta.durationSec) ? clamp(meta.durationSec, 0, 120) : 0,
+        durationSec: isFiniteNum(meta.durationSec) ? clamp(meta.durationSec, 0, 120) : (isFiniteNum(existing?.durationSec) ? existing.durationSec : 0),
         inPlace: meta.inPlace !== false,
-        source: sanitizeText(meta.source, 60) || 'Adobe Mixamo',
-        license: sanitizeText(meta.license, 60) || 'Adobe Mixamo Free License',
+        source: (typeof existing?.source === 'string' && existing.source) || sanitizeText(meta.source, 60) || 'Adobe Mixamo',
+        license: (typeof existing?.license === 'string' && existing.license) || sanitizeText(meta.license, 60) || 'Adobe Mixamo Free License',
         status: 'ready',
         uploadedAt: new Date().toISOString(),
       };
-      manifest.animations = [...anims.filter((a) => a.url !== target.publicUrl), entry];
-      if (meta.bindNow === true) {
-        const bindings = (manifest.actionBindings as Record<string, string>) || {};
-        bindings[actionKey] = entryId;
+      manifest.animations = [...anims.filter((a) => a.id !== entryId && a.url !== target.publicUrl), entry];
+      const bindings = ((manifest.actionBindings as Record<string, string>) || {});
+      const effectiveAction = String(entry.actionKey);
+      if (meta.bindNow === true || !bindings[effectiveAction] || bindings[effectiveAction] === entryId) {
+        bindings[effectiveAction] = entryId;
         manifest.actionBindings = bindings;
       }
       writeMixamoManifest(manifest);
-      return { item: entry, manifest };
+      return { item: entry, manifest, relinked: Boolean(existingId) };
     }
 
     writeMixamoManifest(manifest);
-    return { item: null, manifest };
+    return { item: null, manifest, relinked: false };
   };
 
   const auditMixamoManifestFiles = () => {
@@ -1348,14 +1537,12 @@ async function startServer() {
   };
 
   app.get('/api/mixamo/health', (_req, res) => {
-    ensureMixamoDirs();
-    const charsDir = path.resolve(MIXAMO_ROOT, 'characters');
-    const animsDir = path.resolve(MIXAMO_ROOT, 'animations');
-    const texturesDir = path.resolve(MIXAMO_ROOT, 'textures');
+    const probe = probeMixamoStorage();
     const audit = auditMixamoManifestFiles();
+    const okStatus = probe.persistentStorageStatus !== 'error';
     res.json({
       ok: true,
-      version: '0.4.5.2-mixamo-asset-access-fix',
+      version: '0.4.5.3-persistent-mixamo-asset-storage',
       nodeEnv: process.env.NODE_ENV || 'development',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,
@@ -1363,20 +1550,41 @@ async function startServer() {
       supportedModelFormats: ['fbx', 'glb', 'gltf'],
       supportedTextureFormats: ['png', 'jpg', 'jpeg', 'webp'],
       storage: {
-        rootWritable: canWriteDir(MIXAMO_ROOT),
-        charactersWritable: canWriteDir(charsDir),
-        animationsWritable: canWriteDir(animsDir),
-        texturesWritable: canWriteDir(texturesDir),
-        usingPersistentVolume: Boolean(MIXAMO_VOLUME_VAR),
-        volumeVarDetected: MIXAMO_VOLUME_VAR,
+        storagePath: MIXAMO_STORAGE.displayPath,
+        manifestPath: MIXAMO_MANIFEST_DISPLAY_PATH,
+        storageSource: MIXAMO_STORAGE.source,
+        persistentStorageStatus: probe.persistentStorageStatus,
+        persistentStorageOk: probe.persistentStorageOk,
+        writable: probe.writable,
+        rootWritable: probe.writable,
+        charactersWritable: probe.dirs.characters,
+        animationsWritable: probe.dirs.animations,
+        texturesWritable: probe.dirs.textures,
+        uploadsWritable: probe.dirs.uploads,
+        configWritable: probe.dirs.config,
+        usingPersistentVolume: probe.persistentStorageOk,
+        volumeVarDetected: MIXAMO_STORAGE.expectsPersistentVolume ? MIXAMO_STORAGE.source : null,
+        volumeStatus: {
+          expected: MIXAMO_STORAGE.expectsPersistentVolume,
+          mounted: probe.mountExists,
+          mountPath: MIXAMO_STORAGE.mountPath,
+          verified: probe.persistentStorageOk,
+          error: probe.error,
+        },
+        directories: probe.dirs,
         filesDeclaredCount: audit.filesDeclaredCount,
         filesPresentCount: audit.filesPresentCount,
+        presentFiles: audit.presentFiles,
         missingFiles: audit.missingFiles,
         caseMismatches: audit.caseMismatches,
-        persistenceNote: MIXAMO_VOLUME_VAR
-          ? `Đang dùng Persistent Volume qua biến ${MIXAMO_VOLUME_VAR} (tệp được giữ lâu dài khi redeploy).`
-          : 'Lưu trên ổ đĩa cục bộ của container (gắn Railway Volume + biến MIXAMO_STORAGE_DIR hoặc RAILWAY_VOLUME_MOUNT_PATH để lưu lâu dài khi redeploy).',
+        persistenceNote:
+          probe.persistentStorageStatus === 'verified'
+            ? `Persistent Volume đã xác minh ghi/đọc tại ${MIXAMO_STORAGE.displayPath} (${MIXAMO_STORAGE.source}).`
+            : probe.persistentStorageStatus === 'error'
+              ? `Lỗi Persistent Storage tại ${MIXAMO_STORAGE.displayPath}: ${probe.error || 'Không ghi được dữ liệu.'}`
+              : 'Đang lưu trên ổ đĩa cục bộ (local / AI Studio — không phải Railway Persistent Volume).',
       },
+      storageHealthy: okStatus,
       adminEnvConfigured: hasEnvPasscode(),
       multiplayerRequiredForUpload: false,
     });
@@ -1580,12 +1788,20 @@ async function startServer() {
         return;
       }
 
-      ensureMixamoDirs();
-      if (!canWriteDir(target.baseDir) || !canWriteDir(MIXAMO_TMP_ROOT)) {
+      const probe = probeMixamoStorage();
+      if (MIXAMO_STORAGE.expectsPersistentVolume && !probe.persistentStorageOk) {
+        res.status(503).json({
+          ok: false,
+          code: 'STORAGE_VOLUME_UNAVAILABLE',
+          error: `Persistent Volume tại ${MIXAMO_STORAGE.displayPath} không khả dụng (${probe.error || 'chưa mount hoặc lỗi ghi'}). Không fallback sang ổ đĩa tạm.`,
+        });
+        return;
+      }
+      if (!probe.dirs[target.subdir] || !probe.dirs.uploads) {
         res.status(500).json({
           ok: false,
           code: 'STORAGE_NOT_WRITABLE',
-          error: `Thư mục lưu trữ /assets/mixamo/${target.subdir} không có quyền ghi trên máy chủ.`,
+          error: `Thư mục lưu trữ ${MIXAMO_STORAGE.displayPath}/${target.subdir} hoặc uploads không có quyền ghi trên máy chủ.`,
         });
         return;
       }
@@ -1770,17 +1986,17 @@ async function startServer() {
       mixamoUploadSessions.delete(uploadId);
 
       const mergedMeta: Record<string, unknown> = { ...sess.meta, ...(typeof req.body?.meta === 'object' && req.body.meta ? req.body.meta : {}) };
-      const { item, manifest } = registerMixamoUploadedAsset(
+      const { item, manifest, relinked } = registerMixamoUploadedAsset(
         { subdir: sess.subdir, safeName: sess.safeName, ext: sess.ext, publicUrl: sess.publicUrl },
         sess.totalBytes,
         mergedMeta
       );
 
       console.log(
-        `[MixamoUpload] Completed ${uploadId}: ${sess.publicUrl} (${(sess.totalBytes / (1024 * 1024)).toFixed(2)} MB)`
+        `[MixamoUpload] Completed ${uploadId}: ${sess.publicUrl} (${(sess.totalBytes / (1024 * 1024)).toFixed(2)} MB)${relinked ? ' [relinked]' : ''}`
       );
 
-      res.json({ ok: true, item, url: sess.publicUrl, sizeBytes: sess.totalBytes, manifest });
+      res.json({ ok: true, item, url: sess.publicUrl, sizeBytes: sess.totalBytes, relinked, manifest });
     } catch (err) {
       cleanup();
       const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
