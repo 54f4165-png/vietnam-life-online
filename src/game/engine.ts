@@ -229,8 +229,8 @@ function detectSoftwareGl(): boolean {
 
 function createSkyDome() {
   const uniforms = {
-    uTopColor: { value: new THREE.Color('#2864a8') },
-    uHorizonColor: { value: new THREE.Color('#cce1f2') },
+    uTopColor: { value: new THREE.Color('#477eae') },
+    uHorizonColor: { value: new THREE.Color('#d6e2e9') },
     uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
     uSunColor: { value: new THREE.Color('#fff5d6') },
     uNightFactor: { value: 0 },
@@ -452,7 +452,7 @@ export class VietnamLifeEngine {
     this.baseFov = THREE.MathUtils.clamp(this.save.cameraFov ?? 56, 50, 85);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2('#cce1f2', 0.0068);
+    this.scene.fog = new THREE.FogExp2('#d6e2e9', 0.0068);
 
     this.camera = new THREE.PerspectiveCamera(
       this.baseFov,
@@ -467,7 +467,7 @@ export class VietnamLifeEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -1983,8 +1983,8 @@ export class VietnamLifeEngine {
     );
 
     if (daylight > 0.01) {
-      _skyTop.set('#2864a8').lerp(_skyTopNight, nightFactor);
-      _skyHorizon.set('#cce1f2').lerp(_skyHorNight, nightFactor);
+      _skyTop.set('#477eae').lerp(_skyTopNight, nightFactor);
+      _skyHorizon.set('#d6e2e9').lerp(_skyHorNight, nightFactor);
     } else {
       _skyTop.set('#0b1322');
       _skyHorizon.set('#162336');
@@ -2009,7 +2009,7 @@ export class VietnamLifeEngine {
 
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(_fogColor);
-      const baseFog = THREE.MathUtils.lerp(0.006, 0.011, nightFactor);
+      const baseFog = THREE.MathUtils.lerp(0.0069, 0.011, nightFactor);
       this.scene.fog.density = baseFog + overcast * 0.0065;
     }
     this.scene.background = _fogColor;
@@ -2044,7 +2044,7 @@ export class VietnamLifeEngine {
       _sunColor.set('#fff3d9').lerp(_sunSunset, sunsetBand * 0.85);
       _sunColor.lerp(_sunOvercast, overcast * 0.55);
       this.sunLight.color.copy(_sunColor);
-      this.sunLight.intensity = THREE.MathUtils.lerp(0.5, 2.65, daylight) * sunWeatherDim;
+      this.sunLight.intensity = THREE.MathUtils.lerp(0.5, 2.35, daylight) * sunWeatherDim;
       this.sky.uniforms.uSunColor.value.copy(_sunColor);
     } else {
       _sunColor.set('#9ec2f0');
@@ -2058,7 +2058,7 @@ export class VietnamLifeEngine {
     _hemiGround.set('#6d5e4e').lerp(_hemiGndNight, nightFactor);
     this.hemiLight.color.copy(_hemiSky);
     this.hemiLight.groundColor.copy(_hemiGround);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.76, daylight) * THREE.MathUtils.lerp(1.0, 0.85, overcast);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.36, 0.88, daylight) * THREE.MathUtils.lerp(1.0, 0.85, overcast);
 
     return nightFactor;
   }

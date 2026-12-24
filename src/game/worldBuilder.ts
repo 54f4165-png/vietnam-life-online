@@ -9,6 +9,7 @@ import type { TextureLibrary } from './textures';
 import { createCharacterRig, type CharacterRig } from './character';
 import { createVehicleMesh, type DrivableVehicle } from './vehicles';
 import { gameAssetLoader } from './assetLoader';
+import { CityDetailBatch, addUrbanFacade, buildPalmCrownGeometry, trafficSignalAt, advanceTraffic, type FacadePalette } from './cityRealism';
 
 export interface CollectibleRuntime {
   id: string;
@@ -147,6 +148,19 @@ export function buildVietnameseNeighborhood(
     nightEmissiveMaterials.push({ mat, nightIntensity, dayIntensity });
     return mat;
   };
+
+  // Shared building materials: avoid stretched concrete stains, especially on the skyline.
+  const cityDetails = new CityDetailBatch();
+  const cityFacade: FacadePalette = {
+    trim: new THREE.MeshStandardMaterial({ color: '#c5c5ba', roughness: 0.83 }),
+    recess: new THREE.MeshStandardMaterial({ color: '#29343b', roughness: 0.92 }),
+    glass: new THREE.MeshStandardMaterial({ color: '#42616f', roughness: 0.23, metalness: 0.20 }),
+    glassAlt: new THREE.MeshStandardMaterial({ color: '#637f88', roughness: 0.37, metalness: 0.15 }),
+    lit: registerNightEmissive(new THREE.MeshStandardMaterial({ color: '#657f85', roughness: 0.32, emissive: '#ffcc8a' }), 1.0, 0.01),
+    railing: new THREE.MeshStandardMaterial({ color: '#414c50', roughness: 0.56, metalness: 0.35 }),
+    plant: new THREE.MeshStandardMaterial({ color: '#4b713c', roughness: 0.95 }),
+  };
+  const trafficCruise = new Map<string, number>();
 
   const registerNightLight = (
     light: THREE.PointLight,
@@ -590,7 +604,7 @@ export function buildVietnameseNeighborhood(
   };
 
   // Tropical Vietnamese Palm / Areca tree (Cây dừa / cau)
-  const palmMat = new THREE.MeshStandardMaterial({ color: '#3b6d31', side: THREE.DoubleSide, roughness: 0.78 });
+  const palmMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82 });
   const createPalmTree = (x: number, z: number, height = 5.4) => {
     const g = new THREE.Group();
     g.position.set(x, SIDEWALK_Y, z);
@@ -609,22 +623,9 @@ export function buildVietnameseNeighborhood(
     const crown = new THREE.Group();
     crown.position.set(curX, height, 0);
     g.add(crown);
-    for (let f = 0; f < 9; f++) {
-      const a = (f * Math.PI * 2) / 9;
-      const frond = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 2.35, 1, 4), palmMat);
-      const pos = frond.geometry.attributes.position as THREE.BufferAttribute;
-      for (let v = 0; v < pos.count; v++) {
-        const py = pos.getY(v) + 1.175;
-        pos.setY(v, py);
-        pos.setZ(v, -Math.pow(py / 2.35, 2) * 0.92);
-      }
-      frond.geometry.computeVertexNormals();
-      const pivot = new THREE.Group();
-      pivot.rotation.y = a;
-      frond.rotation.x = Math.PI * 0.42 + (f % 2) * 0.14;
-      pivot.add(frond);
-      crown.add(pivot);
-    }
+    const fronds = shadowOff(new THREE.Mesh(buildPalmCrownGeometry(x * 0.07 + z * 0.09, isSoftwareGl ? 9 : 12, isSoftwareGl ? 9 : 14), palmMat), true, true);
+    fronds.scale.setScalar(height / 5.4);
+    crown.add(fronds);
     swayingCanopies.push({ obj: crown, phase: x * 0.5 + z * 0.3, amp: 0.045 });
     scene.add(g);
     addBoxCollider(`palm-${x}-${z}`, x, z, 0.55, 0.55, height);
@@ -883,8 +884,14 @@ export function buildVietnameseNeighborhood(
     roofLip.rotation.x = 0.28;
     g.add(roofCap, roofLip);
 
-    scene.add(g);
+    // Keep the original detailed shopfront and add framed windows on the other three sides.
     const rot = opts.facing === 'east' || opts.facing === 'west';
+    const frontFace = opts.facing === 'north' ? 2 : opts.facing === 'east' ? 1 : opts.facing === 'west' ? 3 : 0;
+    for (const face of [0, 1, 2, 3] as const) {
+      if (face === frontFace || opts.floors < 2) continue;
+      addUrbanFacade(cityDetails, cityFacade, { x: opts.x, z: opts.z, base: SIDEWALK_Y + floorH, width: rot ? opts.d : opts.w, depth: rot ? opts.w : opts.d, floors: opts.floors - 1, floorHeight: floorH, face, seed: Math.abs(hash) % 31 });
+    }
+    scene.add(g);
     addBoxCollider(opts.id, opts.x, opts.z, rot ? opts.d : opts.w, rot ? opts.w : opts.d, totalH);
     minimapBuildings.push({
       id: opts.id,
@@ -962,22 +969,21 @@ export function buildVietnameseNeighborhood(
     ceiling.position.set(opts.cx, SIDEWALK_Y + opts.h + 0.14, opts.cz);
     scene.add(header, ceiling);
 
-    // Upper residential floors
+    // Residential floors: framed tinted windows, balconies, AC units and roof cornices.
     const uCount = opts.upperFloors ?? 1;
-    const upperMat = new THREE.MeshStandardMaterial({
-      map: textures.brickPlaster(opts.upperHex ?? opts.outerHex),
-      roughness: 0.9,
-    });
-    for (let u = 0; u < uCount; u++) {
-      const uy = SIDEWALK_Y + opts.h + 0.28 + u * 3.55;
-      const box = shadowOff(new THREE.Mesh(new THREE.BoxGeometry(opts.w - 0.2, 3.55, opts.d - 0.4), upperMat));
-      box.position.set(opts.cx, uy + 1.775, opts.cz - 0.15);
+    const uy = SIDEWALK_Y + opts.h + 0.28;
+    const upperW = opts.w - 0.2, upperD = opts.d - 0.4;
+    const upperMat = new THREE.MeshStandardMaterial({ color: opts.upperHex ?? opts.outerHex, roughness: 0.88 });
+    if (uCount > 0) {
+      const box = shadowOff(new THREE.Mesh(new THREE.BoxGeometry(upperW, uCount * 3.55, upperD), upperMat));
+      box.position.set(opts.cx, uy + uCount * 1.775, opts.cz - 0.15);
       scene.add(box);
-      [-opts.w * 0.24, opts.w * 0.24].forEach((wx) => {
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.6), windowLitMat);
-        win.position.set(opts.cx + wx, uy + 1.9, opts.cz + opts.d / 2 - 0.33);
-        scene.add(win);
-      });
+      const seed = Math.abs(Math.round(opts.cx * 7 + opts.cz * 11));
+      for (const face of [0, 1, 2, 3] as const) {
+        addUrbanFacade(cityDetails, cityFacade, { x: opts.cx, z: opts.cz - 0.15, base: uy, width: upperW, depth: upperD, floors: uCount, floorHeight: 3.55, face, seed, balcony: face === 0 });
+      }
+      cityDetails.box(cityFacade.trim, opts.cx, uy + uCount * 3.55 + 0.13, opts.cz - 0.15, upperW + 0.24, 0.26, upperD + 0.24);
+      cityDetails.box(cityFacade.railing, opts.cx, uy + uCount * 3.55 + 0.52, opts.cz - 0.15, upperW - 0.8, 0.42, upperD - 0.8);
     }
 
     const signTex = textures.signBoard(opts.sign.title, opts.sign.subtitle, opts.sign.bg, opts.sign.text, opts.sign.accent, 896, 192);
@@ -1631,7 +1637,7 @@ export function buildVietnameseNeighborhood(
     const fh = 3.2;
     const totalH = floors * fh;
 
-    const aptMat = concretePbrMat;
+    const aptMat = new THREE.MeshStandardMaterial({ color: "#b9c4c6", roughness: 0.89 });
     const trimMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.8 });
     const alcoveMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.86 });
     const acBoxMat = new THREE.MeshStandardMaterial({ color: '#d7dde3', roughness: 0.62, metalness: 0.22 });
@@ -1696,6 +1702,10 @@ export function buildVietnameseNeighborhood(
       });
     }
 
+    // Existing entrance-facing balconies are preserved; complete the three blank facades.
+    for (const face of [0, 1, 3] as const) {
+      addUrbanFacade(cityDetails, cityFacade, { x: ax, z: az, base: SIDEWALK_Y + fh, width: aw, depth: ad, floors: floors - 1, floorHeight: fh, face, seed: 17, balcony: face === 0 });
+    }
     const aptSignTex = textures.signBoard('CHUNG CƯ HOA SEN', 'Khu căn hộ đô thị · 8 tầng', '#1e3a5f', '#f8fafc', '#f4c553', 768, 150);
     const aptSign = new THREE.Mesh(new THREE.BoxGeometry(10, 1.4, 0.22), registerNightEmissive(new THREE.MeshStandardMaterial({ map: aptSignTex, emissiveMap: aptSignTex, emissive: '#ffffff', emissiveIntensity: 0.22 }), 1.25, 0.16));
     aptSign.position.set(ax, SIDEWALK_Y + 4.55, az - ad / 2 - 0.2);
@@ -2155,41 +2165,27 @@ export function buildVietnameseNeighborhood(
     }
   });
 
-  // Upgraded PBR Concrete Horizon Mid-Rise Buildings with subtle lit night windows
-  const skylineWinMat = registerNightEmissive(
-    new THREE.MeshStandardMaterial({
-      color: '#3e4c5a',
-      emissive: '#ffd590',
-      emissiveIntensity: 0.04,
-      roughness: 0.25,
-      metalness: 0.35,
-    }),
-    0.9,
-    0.04
-  );
+  // Surrounding mid/high-rise Vietnamese apartments: varied facade rhythm, roof setbacks and glazing.
+  const skylinePaint = ['#b5bcb9', '#c9c0b0', '#b9c8ce', '#c5c8c0', '#baa99b'].map(color =>
+    new THREE.MeshStandardMaterial({ color, roughness: 0.91 }));
+  const skylineDetails = new CityDetailBatch();
   [
     [-88, -82, 20, 34, 16], [-48, -90, 22, 46, 18], [0, -94, 24, 38, 18],
     [48, -88, 22, 52, 18], [92, -80, 20, 32, 16], [-96, 15, 18, 28, 22],
     [96, 20, 18, 36, 22], [-45, 98, 26, 30, 18], [45, 98, 22, 42, 18],
-  ].forEach(([sx, sz, sw, sh, sd]) => {
-    const bGroup = new THREE.Group();
-    bGroup.position.set(sx, sh / 2 - 0.1, sz);
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), concretePbrMat);
-    const crown = new THREE.Mesh(new THREE.BoxGeometry(sw * 0.72, 2.2, sd * 0.72), metalPbrMat);
-    crown.position.y = sh / 2 + 1.1;
-    bGroup.add(tower, crown);
-
-    // Subtle horizontal window bands facing inward toward the neighborhood
-    const faceZ = sz < 0 ? sd / 2 + 0.08 : -sd / 2 - 0.08;
-    const rows = Math.max(3, Math.floor(sh / 5.5));
-    for (let r = 1; r < rows; r++) {
-      const strip = new THREE.Mesh(new THREE.PlaneGeometry(sw * 0.78, 1.35), skylineWinMat);
-      strip.position.set(0, -sh / 2 + r * 5.2, faceZ);
-      if (sz > 0) strip.rotation.y = Math.PI;
-      bGroup.add(strip);
+  ].forEach(([sx, sz, sw, sh, sd], i) => {
+    const tower = shadowOff(new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), skylinePaint[i % skylinePaint.length]));
+    tower.position.set(sx, sh / 2 - 0.1, sz);
+    scene.add(tower);
+    skylineDetails.box(cityFacade.trim, sx, sh + 0.08, sz, sw + 0.36, 0.36, sd + 0.36);
+    skylineDetails.box(skylinePaint[(i + 2) % skylinePaint.length], sx + (i % 3 - 1) * 1.8, sh + 1.15, sz, sw * (i % 2 ? 0.58 : 0.75), 2.3, sd * 0.62);
+    skylineDetails.box(cityFacade.railing, sx, sh + 2.38, sz, sw * 0.54, 0.16, sd * 0.60);
+    const floors = Math.floor(sh / 3.2);
+    for (const face of [0, 1, 2, 3] as const) {
+      addUrbanFacade(skylineDetails, cityFacade, { x: sx, z: sz, base: 0.1, width: sw, depth: sd, floors, floorHeight: (sh - 0.55) / floors, face, seed: i + 1, distant: true });
     }
-    scene.add(bGroup);
   });
+  skylineDetails.flush(scene, 'VLO Skyline | instanced facade');
 
   // =========================================================================
   // 12. DRIVABLE VEHICLES (XE MÁY, XE ĐẠP, Ô TÔ) + AMBIENT NPC TRAFFIC
@@ -2252,6 +2248,7 @@ export function buildVietnameseNeighborhood(
       trafficDir: opts.trafficDir,
     };
     vehicles.push(v);
+    if (v.isTrafficNpc) trafficCruise.set(v.id, v.speed);
   };
 
   // Player-drivable parked vehicles
@@ -2494,6 +2491,8 @@ export function buildVietnameseNeighborhood(
     });
   };
 
+  cityDetails.flush(scene, 'VLO Neighborhood | instanced facade');
+
   const updateDynamic = (
     dt: number,
     elapsed: number,
@@ -2516,22 +2515,12 @@ export function buildVietnameseNeighborhood(
       entry.light.intensity = THREE.MathUtils.lerp(entry.dayIntensity, entry.nightIntensity, nightFactor);
     }
 
-    // 2. Traffic lights cycling (10s green, 2s yellow, 12s red)
-    const cycle = elapsed % 24;
+    // The same phase function controls lamps and ambient vehicles.
     trafficLightBulbs.forEach((tl) => {
-      const nsGreen = cycle < 10;
-      const nsYellow = cycle >= 10 && cycle < 12;
-      const ewGreen = cycle >= 12 && cycle < 22;
-      const ewYellow = cycle >= 22;
-      if (tl.axis === 'ns') {
-        tl.green.emissiveIntensity = nsGreen ? 2.2 : 0;
-        tl.yellow.emissiveIntensity = nsYellow ? 2.2 : 0;
-        tl.red.emissiveIntensity = !nsGreen && !nsYellow ? 2.2 : 0;
-      } else {
-        tl.green.emissiveIntensity = ewGreen ? 2.2 : 0;
-        tl.yellow.emissiveIntensity = ewYellow ? 2.2 : 0;
-        tl.red.emissiveIntensity = !ewGreen && !ewYellow ? 2.2 : 0;
-      }
+      const signal = trafficSignalAt(elapsed, tl.axis === 'ns' ? 'z' : 'x');
+      tl.green.emissiveIntensity = signal === 'green' ? 2.2 : 0;
+      tl.yellow.emissiveIntensity = signal === 'yellow' ? 2.2 : 0;
+      tl.red.emissiveIntensity = signal === 'red' ? 2.2 : 0;
     });
 
     // 3. Vehicle night headlights
@@ -2563,22 +2552,18 @@ export function buildVietnameseNeighborhood(
       door.pivot.rotation.y = THREE.MathUtils.lerp(door.pivot.rotation.y, targetRot, 1 - Math.exp(-8 * dt));
     }
 
-    // 6. Ambient NPC road traffic
+    // Ambient traffic slows at the central junction, then accelerates on green.
     for (const v of vehicles) {
-      if (!v.isTrafficNpc || v.isPlayerDriven) continue;
-      if (v.trafficAxis === 'x' && v.trafficDir) {
-        v.x += v.trafficDir * v.speed * dt;
-        if (v.x > 64) v.x = -64;
-        if (v.x < -64) v.x = 64;
-        v.group.position.set(v.x, 0, v.z);
-        v.group.rotation.y = v.yaw;
-      } else if (v.trafficAxis === 'z' && v.trafficDir) {
-        v.z += v.trafficDir * v.speed * dt;
-        if (v.z > 68) v.z = -58;
-        if (v.z < -58) v.z = 68;
-        v.group.position.set(v.x, 0, v.z);
-        v.group.rotation.y = v.yaw;
-      }
+      if (!v.isTrafficNpc || v.isPlayerDriven || !v.trafficAxis || !v.trafficDir) continue;
+      const axis = v.trafficAxis;
+      const motion = advanceTraffic(v[axis], v.speed, trafficCruise.get(v.id) ?? 6, v.trafficDir, trafficSignalAt(elapsed, axis), dt, v.type === 'car' ? 9.0 : 7.8);
+      v[axis] = motion.position;
+      v.speed = motion.speed;
+      const min = axis === 'x' ? -64 : -58, max = axis === 'x' ? 64 : 68;
+      if (v[axis] > max) v[axis] = min;
+      if (v[axis] < min) v[axis] = max;
+      v.group.position.set(v.x, 0, v.z);
+      v.group.rotation.y = v.yaw;
       v.wheels.forEach((w) => (w.rotation.x += v.speed * dt * 2.5));
     }
 
