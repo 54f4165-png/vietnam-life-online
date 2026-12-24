@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EquippedGear, HairStyle, MixamoActionKey, PlayerAppearance, PlayerEmote } from './types';
 import { MixamoAnimationController, type MixamoAnimState } from './assetManager';
 import { MIXAMO_ACTION_MAP, MixamoRuntimeAnimator } from './mixamoEngine';
+import { MixamoRiderIK } from './riderIK';
 import { BUILTIN_ACTIONS, bindLocalFallbacks, motionDuration, sampleAvatarPose } from './avatarMotion';
 
 export type CharacterPose = 'locomotion' | 'sit' | 'ride_moto' | 'ride_bike' | 'stand_counter';
@@ -68,6 +69,7 @@ export interface CharacterRig {
     verticalVel: number;
     isSprinting?: boolean;
     pose?: CharacterPose;
+    riderLean?: number;
     forcedAnimState?: MixamoActionKey | null;
   }) => void;
 }
@@ -667,6 +669,7 @@ export function createCharacterRig(
   let mixamoWrapper: THREE.Group | null = null;
   let mixamoController: MixamoAnimationController | null = null;
   let mixamoRuntime: MixamoRuntimeAnimator | null = null;
+  let riderIK: MixamoRiderIK | null = null;
   let currentModelId: string | null = null;
   let localActions: MixamoActionKey[] = [];
   let lastPoseAction: MixamoActionKey = 'idle';
@@ -784,7 +787,15 @@ export function createCharacterRig(
     umbrellaMesh.visible = equipped.hand === 'o-gap';
   };
 
+  const resetRiderLabels = () => {
+    nameSprite.position.y = 2.08;
+    chatSprite.position.y = 2.58;
+    micSprite.position.y = 2.12;
+  };
   const clearMixamoModel = () => {
+    riderIK?.restore();
+    riderIK = null;
+    resetRiderLabels();
     if (mixamoRuntime) {
       mixamoRuntime.dispose();
       mixamoRuntime = null;
@@ -848,6 +859,7 @@ export function createCharacterRig(
     wrapper.add(modelRoot);
     root.add(wrapper);
     mixamoWrapper = wrapper;
+    riderIK = new MixamoRiderIK(root, wrapper, modelRoot);
     bodyGroup.visible = false;
     currentModelId = modelId;
 
@@ -940,9 +952,14 @@ export function createCharacterRig(
     verticalVel,
     isSprinting = false,
     pose = 'locomotion',
+    riderLean = 0,
     forcedAnimState = null,
   }) => {
     const k = 1 - Math.exp(-12 * dt);
+    riderIK?.restore();
+    const riding = pose === 'ride_moto' || pose === 'ride_bike';
+    root.rotation.z = riding ? riderLean : 0;
+    if (!riding) resetRiderLabels();
 
     if (chatTimer > 0) {
       chatTimer -= dt;
@@ -967,12 +984,12 @@ export function createCharacterRig(
     // Compute canonical catalog-based Mixamo state (also synced over Multiplayer)
     let desired: MixamoActionKey = 'idle';
     let timeScale = 1;
-    if (forcedAnimState && !(activeEmote && isGrounded && speed < 0.65 && pose === 'locomotion')) {
+    if (riding) {
+      desired = 'ride';
+    } else if (forcedAnimState && !(activeEmote && isGrounded && speed < 0.65 && pose === 'locomotion')) {
       desired = forcedAnimState;
       if (desired === 'walk') timeScale = THREE.MathUtils.clamp(Math.max(speed, 1.3) / 1.55, 0.78, 1.55);
       else if (desired === 'run' || desired === 'sprint') timeScale = THREE.MathUtils.clamp(Math.max(speed, 4.2) / 4.6, 0.85, 1.45);
-    } else if (pose === 'ride_moto' || pose === 'ride_bike') {
-      desired = 'ride';
     } else if (pose === 'sit') {
       desired = 'sit';
     } else if (!isGrounded) {
@@ -1005,6 +1022,14 @@ export function createCharacterRig(
         desired === 'idle' ? 0.26 : desired === 'run' || desired === 'sprint' ? 0.22 : 0.24;
       mixamoRuntime.play(desired, fadeSec, timeScale);
       mixamoRuntime.update(dt);
+      if (riderIK && (pose === 'ride_moto' || pose === 'ride_bike')) {
+        const labelY = riderIK.apply(pose);
+        if (labelY !== null) {
+          nameSprite.position.y = labelY;
+          chatSprite.position.y = labelY + 0.5;
+          micSprite.position.y = labelY + 0.04;
+        }
+      }
       return;
     }
 
