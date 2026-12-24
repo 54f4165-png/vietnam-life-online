@@ -212,8 +212,25 @@ export interface LoadedMixamoAsset {
 
 const CORE_HUMANOID_BONES = ['Hips', 'Spine', 'Head', 'LeftUpLeg', 'RightUpLeg', 'LeftArm', 'RightArm'];
 
-function stripBonePrefix(name: string): string {
-  return name.replace(/^mixamorig:?/i, '').replace(/^armature\|/i, '');
+/** Mixamo uses mixamorig, mixamorig: and numbered namespaces (e.g. mixamorig9Hips). */
+export function stripBonePrefix(name: string): string {
+  const node = name.split('|').pop() ?? name;
+  return node.replace(/^mixamorig(?:\d+)?[:_]?/i, '');
+}
+
+type ClipRestPose = Map<string, THREE.Vector3>;
+const clipRestPoses = new WeakMap<THREE.AnimationClip, ClipRestPose>();
+
+/** Store the original rig's bind-pose positions before a clip is used on another model. */
+export function registerMixamoClipSource(root: THREE.Object3D, clips: THREE.AnimationClip[]): void {
+  if (!clips.length) return;
+  const rest: ClipRestPose = new Map();
+  root.traverse(obj => {
+    if (!(obj instanceof THREE.Bone)) return;
+    const key = stripBonePrefix(obj.name).toLowerCase();
+    if (!rest.has(key)) rest.set(key, obj.position.clone());
+  });
+  for (const clip of clips) clipRestPoses.set(clip, rest);
 }
 
 function detectPrefix(boneNames: string[]): string {
@@ -324,13 +341,22 @@ export function retargetMixamoClip(
   inPlace = true
 ): THREE.AnimationClip {
   const prepared = inPlace ? stripRootMotion(clip, true) : clip.clone();
-  const targetBones = new Map<string, string>();
+  const targetBones = new Map<string, THREE.Object3D>();
+  // Prefer the first real bone with this name. Some Mixamo FBXs have duplicate
+  // zero-length helper bones; PropertyBinding resolves the first one as well.
   targetRoot.traverse((obj) => {
-    if (obj instanceof THREE.Bone || obj.name) {
-      targetBones.set(obj.name, obj.name);
-      targetBones.set(stripBonePrefix(obj.name).toLowerCase(), obj.name);
-    }
+    if (!(obj instanceof THREE.Bone)) return;
+    if (!targetBones.has(obj.name)) targetBones.set(obj.name, obj);
+    const key = stripBonePrefix(obj.name).toLowerCase();
+    if (!targetBones.has(key)) targetBones.set(key, obj);
   });
+  const sourceRest = clipRestPoses.get(clip);
+  const targetHip = targetBones.get('hips')?.position;
+  const sourceHip = sourceRest?.get('hips');
+  const sourceHipHeight = Math.abs(sourceHip?.y ?? 0);
+  const targetHipHeight = Math.abs(targetHip?.y ?? 0);
+  const hipRatio = sourceHipHeight > 1e-6 && targetHipHeight > 1e-6
+    ? targetHipHeight / sourceHipHeight : 1;
 
   const compatibleTracks: THREE.KeyframeTrack[] = [];
   for (const track of prepared.tracks) {
@@ -339,14 +365,35 @@ export function retargetMixamoClip(
     const nodePart = track.name.slice(0, dotIdx);
     const propPart = track.name.slice(dotIdx + 1);
 
-    // Avoid overriding character scale from FBX cm->m exports
+    // Animations must never change another character's bone lengths or model scale.
     if (propPart === 'scale') continue;
-
     const cleanKey = stripBonePrefix(nodePart).toLowerCase();
     const matchedBone = targetBones.get(nodePart) ?? targetBones.get(cleanKey);
     if (!matchedBone) continue;
 
-    track.name = `${matchedBone}.${propPart}`;
+    if (propPart === 'position') {
+      const values = track.values;
+      if (values.length < 3 || values.length % 3 !== 0) continue;
+      // Only the pelvis/root needs translation for locomotion and gestures.
+      // Non-root positions from another model would stretch its limbs.
+      if (!/^(hips|root)$/.test(cleanKey)) continue;
+      const source = sourceRest?.get(cleanKey);
+      const target = matchedBone.position;
+      const bx = source?.x ?? values[0];
+      const by = source?.y ?? values[1];
+      const bz = source?.z ?? values[2];
+      // When no source skeleton is available, retain relative motion from the
+      // first frame, rather than copying foreign absolute pelvis coordinates.
+      const ratio = source ? hipRatio :
+        cleanKey === 'hips' && Math.abs(by) > 1e-6 && Math.abs(target.y) > 1e-6 ? Math.abs(target.y / by) : 1;
+      for (let i = 0; i < values.length; i += 3) {
+        values[i] = target.x + (inPlace ? 0 : (values[i] - bx) * ratio);
+        values[i + 1] = target.y + (values[i + 1] - by) * ratio;
+        values[i + 2] = target.z + (inPlace ? 0 : (values[i + 2] - bz) * ratio);
+      }
+    }
+
+    track.name = `${matchedBone.name}.${propPart}`;
     compatibleTracks.push(track);
   }
 
@@ -687,6 +734,7 @@ class MixamoAssetRegistry {
         withTimeout(
           new Promise<LoadedMixamoAsset>((resolve, reject) => {
             const handleLoaded = (root: THREE.Group, animations: THREE.AnimationClip[]) => {
+              registerMixamoClipSource(root, animations);
               refineMixamoMaterials(root);
               const box = new THREE.Box3().setFromObject(root);
               const sizeMeters = new THREE.Vector3();
