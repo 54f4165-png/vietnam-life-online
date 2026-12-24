@@ -280,6 +280,26 @@ function toPublicPlayer(p: PlayerState) {
   };
 }
 
+const DEFAULT_ALLOWED_ORIGINS = new Set<string>([
+  'https://vietnam-life-online.vercel.app',
+]);
+
+function parseOriginList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .flatMap((entry) => {
+      try {
+        const parsed = new URL(entry);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? [parsed.origin] : [];
+      } catch {
+        return [];
+      }
+    });
+}
+
 function isAllowedOrigin(
   originHeader: string | undefined,
   hostHeader: string | undefined,
@@ -294,11 +314,12 @@ function isAllowedOrigin(
       const fwdHosts = fwdRaw.split(',').map((h) => h.trim()).filter(Boolean);
       if (fwdHosts.includes(parsed.host)) return true;
     }
-    const configured = process.env.APP_URL;
-    if (configured) {
-      const cfg = new URL(configured);
-      if (parsed.origin === cfg.origin) return true;
-    }
+    if (DEFAULT_ALLOWED_ORIGINS.has(parsed.origin)) return true;
+    const allowedFromEnv = [
+      ...parseOriginList(process.env.APP_URL),
+      ...parseOriginList(process.env.CORS_ORIGINS),
+    ];
+    if (allowedFromEnv.includes(parsed.origin)) return true;
     if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
     return false;
   } catch {
@@ -309,6 +330,32 @@ function isAllowedOrigin(
 async function startServer() {
   const app = express();
   app.set('trust proxy', true);
+
+  // Scoped CORS for split frontend/backend (Vercel -> Railway) with strict origin reflection (no wildcard on auth routes)
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    const allowed = isAllowedOrigin(origin, req.headers.host, req.headers['x-forwarded-host']);
+    if (origin && allowed) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PATCH,PUT,DELETE,OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Upload-Id, X-Chunk-Index, X-Requested-With'
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+    if (req.method === 'OPTIONS') {
+      if (origin && !allowed) {
+        res.status(403).end();
+        return;
+      }
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // Global 64KB JSON limit for regular API calls; upload routes authenticate first and handle larger payloads/raw streams
   const globalJsonParser = express.json({ limit: '64kb' });
   app.use((req, res, next) => {
@@ -347,7 +394,7 @@ async function startServer() {
     pingTimeout: 8000,
     maxHttpBufferSize: 16 * 1024,
     allowRequest: (req, cb) => {
-      const ok = isAllowedOrigin(req.headers.origin, req.headers.host);
+      const ok = isAllowedOrigin(req.headers.origin, req.headers.host, req.headers['x-forwarded-host']);
       cb(null, ok);
     },
   });
@@ -931,6 +978,18 @@ async function startServer() {
       res.status(403).end();
       return;
     }
+    const origin = req.headers.origin;
+    if (origin && isAllowedOrigin(origin, req.headers.host, req.headers['x-forwarded-host'])) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, ETag');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
     next();
   }, express.static(MIXAMO_ROOT, { maxAge: 0, etag: true, dotfiles: 'ignore' }));
 
@@ -1096,7 +1155,7 @@ async function startServer() {
     const texturesDir = path.resolve(MIXAMO_ROOT, 'textures');
     res.json({
       ok: true,
-      version: '0.4.5-realistic-npc-character-engine',
+      version: '0.4.5.1-mixamo-production-api-fix',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,
       chunkBytes: MIXAMO_CHUNK_BYTES,

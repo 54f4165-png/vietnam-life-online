@@ -30,6 +30,7 @@ import {
   type SkeletonReport,
 } from '../game/mixamoEngine';
 import type { MixamoActionKey } from '../game/types';
+import { getBackendBaseUrl, resolveBackendApiUrl } from '../game/backendConfig';
 
 interface MixamoStudioModalProps {
   onManifestUpdated?: (manifest: MixamoManifest) => void;
@@ -251,9 +252,9 @@ export function MixamoStudioModal({
     (async () => {
       try {
         const [authRes, man, healthRes] = await Promise.all([
-          fetch('/api/assets/auth/status').then((r) => r.json()),
+          fetch(resolveBackendApiUrl('/api/assets/auth/status'), { cache: 'no-store' }).then((r) => r.json()),
           mixamoRegistry.fetchManifest(true),
-          fetch('/api/mixamo/health', { cache: 'no-store' })
+          fetch(resolveBackendApiUrl('/api/mixamo/health'), { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
         ]);
@@ -496,7 +497,7 @@ export function MixamoStudioModal({
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    const endpoint = needsSetup ? '/api/assets/auth/setup' : '/api/assets/auth/login';
+    const endpoint = resolveBackendApiUrl(needsSetup ? '/api/assets/auth/setup' : '/api/assets/auth/login');
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -524,7 +525,7 @@ export function MixamoStudioModal({
 
   const handleLogout = async () => {
     try {
-      await fetch('/api/assets/auth/logout', { method: 'POST', headers: authHeaders });
+      await fetch(resolveBackendApiUrl('/api/assets/auth/logout'), { method: 'POST', headers: authHeaders });
     } catch {
       // ignore
     }
@@ -544,7 +545,7 @@ export function MixamoStudioModal({
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await fetch('/api/mixamo/manifest', {
+      const res = await fetch(resolveBackendApiUrl('/api/mixamo/manifest'), {
         method: 'PATCH',
         headers: authHeaders,
         body: JSON.stringify(payload),
@@ -607,7 +608,7 @@ export function MixamoStudioModal({
         stage: 'Đang khởi tạo phiên upload...',
       });
 
-      const initRes = await fetch('/api/mixamo/upload/init', {
+      const initRes = await fetch(resolveBackendApiUrl('/api/mixamo/upload/init'), {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
@@ -655,7 +656,7 @@ export function MixamoStudioModal({
         });
 
         const chunkResp = await sendChunkXhr({
-          url: `/api/mixamo/upload/chunk`,
+          url: resolveBackendApiUrl('/api/mixamo/upload/chunk'),
           token: adminToken,
           uploadId: activeUploadId,
           chunkIndex: i,
@@ -710,7 +711,7 @@ export function MixamoStudioModal({
         stage: 'Đang kiểm tra chữ ký tệp & lưu manifest...',
       });
 
-      const completeRes = await fetch('/api/mixamo/upload/complete', {
+      const completeRes = await fetch(resolveBackendApiUrl('/api/mixamo/upload/complete'), {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({ uploadId: activeUploadId, meta }),
@@ -742,7 +743,7 @@ export function MixamoStudioModal({
       return { ok: true, item: completeData.item, manifest: completeData.manifest };
     } catch (err) {
       if (activeUploadId) {
-        fetch('/api/mixamo/upload/abort', {
+        fetch(resolveBackendApiUrl('/api/mixamo/upload/abort'), {
           method: 'POST',
           headers: authHeaders,
           body: JSON.stringify({ uploadId: activeUploadId }),
@@ -844,7 +845,7 @@ export function MixamoStudioModal({
     setBusy(true);
     setStatusMsg(null);
     try {
-      const res = await fetch('/api/mixamo/asset', {
+      const res = await fetch(resolveBackendApiUrl('/api/mixamo/asset'), {
         method: 'DELETE',
         headers: authHeaders,
         body: JSON.stringify({ url }),
@@ -905,7 +906,7 @@ export function MixamoStudioModal({
             </div>
             <div>
               <h2 className="text-sm font-bold tracking-wide text-white">
-                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5 – REALISTIC NPC &amp; CHARACTER ENGINE</span>
+                MIXAMO STUDIO <span className="text-amber-400">· V0.4.5.1 – MIXAMO PRODUCTION API FIX</span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 Upload phân đoạn nhị phân tối đa {health ? formatBytes(health.maxFileBytes) : '100 MB'} · Chunk{' '}
@@ -915,6 +916,9 @@ export function MixamoStudioModal({
                     {' '}
                     · {health.storage.charactersWritable ? 'Thư mục lưu trữ ghi OK' : 'Không ghi được thư mục'}
                   </span>
+                )}
+                {getBackendBaseUrl() && (
+                  <span className="text-sky-300/90"> · API: {getBackendBaseUrl()}</span>
                 )}
               </p>
             </div>

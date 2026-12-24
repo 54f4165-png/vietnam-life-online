@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { MixamoActionKey } from './types';
 import { enqueueAssetTask, fetchWithBackoff } from './netQueue';
+import { resolveBackendApiUrl, resolveMixamoAssetUrl } from './backendConfig';
 
 export interface MixamoActionMeta {
   key: MixamoActionKey;
@@ -566,23 +567,35 @@ class MixamoAssetRegistry {
   private assetCache = new Map<string, Promise<LoadedMixamoAsset | null>>();
   private existsCache = new Map<string, Promise<boolean>>();
 
+  constructor() {
+    // Allow cross-origin model & texture loading into WebGL when backend is on Railway
+    this.fbxLoader.setCrossOrigin('anonymous');
+    this.gltfLoader.setCrossOrigin('anonymous');
+  }
+
   async fetchManifest(force = false): Promise<MixamoManifest | null> {
     if (this.manifest && !force) return this.manifest;
-    try {
-      const res = await fetchWithBackoff('/api/mixamo/manifest', { cache: force ? 'no-store' : 'default' });
-      if (res.ok) {
-        this.manifest = (await res.json()) as MixamoManifest;
-        return this.manifest;
+    const cacheMode: RequestCache = force ? 'no-store' : 'default';
+    const candidates = [
+      resolveBackendApiUrl('/api/mixamo/manifest'),
+      resolveMixamoAssetUrl('/assets/mixamo/config/manifest.json'),
+      '/assets/mixamo/config/manifest.json',
+    ];
+    const seen = new Set<string>();
+    for (const url of candidates) {
+      if (seen.has(url)) continue;
+      seen.add(url);
+      try {
+        const res = await fetchWithBackoff(url, { cache: cacheMode });
+        if (res.ok) {
+          this.manifest = (await res.json()) as MixamoManifest;
+          return this.manifest;
+        }
+      } catch {
+        // try next fallback URL
       }
-      const fallback = await fetchWithBackoff('/assets/mixamo/config/manifest.json', { cache: force ? 'no-store' : 'default' });
-      if (fallback.ok) {
-        this.manifest = (await fallback.json()) as MixamoManifest;
-        return this.manifest;
-      }
-      return null;
-    } catch {
-      return null;
     }
+    return null;
   }
 
   getManifest(): MixamoManifest | null {
@@ -591,10 +604,13 @@ class MixamoAssetRegistry {
 
   clearCache(url?: string): void {
     if (url) {
+      const resolved = resolveMixamoAssetUrl(url);
       this.assetCache.delete(url);
+      this.assetCache.delete(resolved);
       this.existsCache.delete(url);
+      this.existsCache.delete(resolved);
       for (const k of Array.from(retargetedClipCache.keys())) {
-        if (k.includes(url)) retargetedClipCache.delete(k);
+        if (k.includes(url) || k.includes(resolved)) retargetedClipCache.delete(k);
       }
     } else {
       this.assetCache.clear();
@@ -608,31 +624,33 @@ class MixamoAssetRegistry {
    */
   async verifyAssetExists(url: string): Promise<boolean> {
     if (!url) return false;
-    const hit = this.existsCache.get(url);
+    const resolvedUrl = resolveMixamoAssetUrl(url);
+    const hit = this.existsCache.get(resolvedUrl);
     if (hit) return hit;
     const p = enqueueAssetTask(async () => {
       try {
-        const res = await fetch(url, { method: 'HEAD', cache: 'default' });
+        const res = await fetch(resolvedUrl, { method: 'HEAD', cache: 'default' });
         return res.ok;
       } catch {
         return false;
       }
     }, 3);
-    this.existsCache.set(url, p);
+    this.existsCache.set(resolvedUrl, p);
     return p;
   }
 
   private lastLoadError = new Map<string, string>();
 
   getLastLoadError(url: string): string | null {
-    return this.lastLoadError.get(url) ?? null;
+    return this.lastLoadError.get(resolveMixamoAssetUrl(url)) ?? this.lastLoadError.get(url) ?? null;
   }
 
   async loadAsset(
-    url: string,
+    rawUrl: string,
     onProgress?: (ratio: number) => void,
     timeoutMs = 60000
   ): Promise<LoadedMixamoAsset | null> {
+    const url = resolveMixamoAssetUrl(rawUrl);
     const cached = this.assetCache.get(url);
     if (cached) return cached;
 
