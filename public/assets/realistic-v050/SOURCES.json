@@ -1,0 +1,75 @@
+{
+  "version": "0.5.0",
+  "assets": [
+    {
+      "file": "diff.jpg",
+      "source": "https://polyhaven.com/a/road_damaged_clean",
+      "author": "Dimitrios Savva",
+      "license": "CC0-1.0",
+      "format": "jpeg",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "tileMeters": 2.2,
+      "originalFile": "road-diff.jpg",
+      "sizeBytes": 1263620,
+      "sha256": "716d208559d67462333cdf30d09c71683d5125f5546b2362d77620aa2e2f7de8"
+    },
+    {
+      "file": "nor.jpg",
+      "source": "https://polyhaven.com/a/road_damaged_clean",
+      "author": "Dimitrios Savva",
+      "license": "CC0-1.0",
+      "format": "jpeg",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "tileMeters": 2.2,
+      "originalFile": "road-nor_gl.jpg",
+      "sizeBytes": 1998234,
+      "sha256": "7990e71b186a2d5f7e1511e2ed74a940f0f9b45325b254392ce71518bac2ef81"
+    },
+    {
+      "file": "rough.jpg",
+      "source": "https://polyhaven.com/a/road_damaged_clean",
+      "author": "Dimitrios Savva",
+      "license": "CC0-1.0",
+      "format": "jpeg",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "tileMeters": 2.2,
+      "originalFile": "road-rough.jpg",
+      "sizeBytes": 878688,
+      "sha256": "10b0524b1a6b8e354bbd3e66819d587902bbbd8549343332716dd98f3af90e38"
+    },
+    {
+      "file": "ao.jpg",
+      "source": "https://polyhaven.com/a/road_damaged_clean",
+      "author": "Dimitrios Savva",
+      "license": "CC0-1.0",
+      "format": "jpeg",
+      "resolution": [
+        2048,
+        2048
+      ],
+      "tileMeters": 2.2,
+      "originalFile": "road-ao.jpg",
+      "sizeBytes": 946323,
+      "sha256": "e4d48d76783e987b731c1211574f89cb853806e603a8c98d6c0342983121426e"
+    },
+    {
+      "file": "hansaplatz_1k.hdr",
+      "source": "https://polyhaven.com/a/hansaplatz",
+      "author": "Greg Zaal",
+      "license": "CC0-1.0",
+      "format": "hdr",
+      "use": "Night environment lighting and reflections only; not the world map",
+      "sizeBytes": 1728448,
+      "sha256": "a32efd8c13e535378fc2c1568d4066a04aa7a98baa1932f460dec51c6b15820b"
+    }
+  ]
+}

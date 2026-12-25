@@ -40,10 +40,10 @@ export interface SceneDebugStats {
 const ColorGradingShader = {
   uniforms: {
     tDiffuse: { value: null },
-    uContrast: { value: 1.07 },
+    uContrast: { value: 1.02 },
     uSaturation: { value: 1.09 },
     uWarmth: { value: 0.028 },
-    uVignette: { value: 0.19 },
+    uVignette: { value: 0.10 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -201,9 +201,9 @@ const _overcastTmpA = new THREE.Color();
 const _overcastTmpB = new THREE.Color();
 const _sunSunset = new THREE.Color('#ffad66');
 const _sunOvercast = new THREE.Color('#cbd5e1');
-const _hemiSkyNight = new THREE.Color('#233552');
+const _hemiSkyNight = new THREE.Color('#7896bc');
 const _hemiSkyOvercast = new THREE.Color('#8e9baa');
-const _hemiGndNight = new THREE.Color('#141922');
+const _hemiGndNight = new THREE.Color('#55504a');
 const _projScreenMatrix = new THREE.Matrix4();
 const _frustum = new THREE.Frustum();
 
@@ -318,10 +318,11 @@ function createSkyDome() {
 
         // Crisp subtle stars at night
         if (uNightFactor > 0.12 && dir.y > 0.08) {
-          float s = hash3(floor(dir * 165.0));
-          if (s > 0.9974) {
-            col += vec3(0.88, 0.93, 1.0) * uNightFactor * smoothstep(0.08, 0.35, dir.y);
-          }
+          // Light pollution: urban sky has a sparse, subtle star field.
+          vec3 cell = dir * 280.0;
+          float s = hash3(floor(cell));
+          float star = 1.0 - smoothstep(0.08, 0.24, length(fract(cell) - vec3(0.5)));
+          col += vec3(0.65, 0.76, 0.92) * step(0.9992, s) * star * uNightFactor * (1.0 - uOvercast) * 0.35;
         }
 
         gl_FragColor = vec4(col, 1.0);
@@ -571,13 +572,14 @@ export class VietnamLifeEngine {
     const entries: Array<['day' | 'sunset' | 'night', string]> = [
       ['day', '/assets/hdri/day_1k.hdr'],
       ['sunset', '/assets/hdri/sunset_1k.hdr'],
-      ['night', '/assets/hdri/night_1k.hdr'],
+      ['night', '/assets/realistic-v050/hansaplatz_1k.hdr'],
     ];
 
     void (async () => {
       for (const [key, url] of entries) {
         if (this.disposed) break;
-        const blob = await fetchAssetBlobQueued(url, key === 'day' ? 1 : 5);
+        const blob = await fetchAssetBlobQueued(url, key === 'day' ? 1 : 5)
+          ?? (key === 'night' ? await fetchAssetBlobQueued('/assets/hdri/night_1k.hdr', 5) : null);
         if (!blob || this.disposed) continue;
         const blobUrl = URL.createObjectURL(blob);
         await new Promise<void>((resolve) => {
@@ -1973,6 +1975,12 @@ export class VietnamLifeEngine {
     const daylight = THREE.MathUtils.clamp((elev + 0.12) / 0.55, 0, 1);
     const sunsetBand = Math.exp(-Math.pow((Math.abs(elev) - 0.08) / 0.22, 2)) * (elev > -0.22 ? 1 : 0);
     const nightFactor = 1 - daylight;
+    // Keep shadow detail visible rather than crushing the street to black.
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.94, 1.12, nightFactor);
+    if (this.colorGradingPass) {
+      this.colorGradingPass.uniforms.uContrast.value = THREE.MathUtils.lerp(1.02, 1.0, nightFactor);
+      this.colorGradingPass.uniforms.uVignette.value = THREE.MathUtils.lerp(0.10, 0.04, nightFactor);
+    }
 
     const targetOvercast =
       this.weatherMode === 'rain' ? 0.92 : this.weatherMode === 'cloudy' ? 0.58 : 0;
@@ -2026,7 +2034,7 @@ export class VietnamLifeEngine {
       this.activeHdriKey = 'fallback';
     }
     if ('environmentIntensity' in this.scene) {
-      const timeEnv = THREE.MathUtils.lerp(1.0, 0.52, nightFactor);
+      const timeEnv = THREE.MathUtils.lerp(1.0, 0.75, nightFactor);
       const weatherEnv = THREE.MathUtils.lerp(1.0, 0.74, overcast);
       this.scene.environmentIntensity = this.envIntensityBase * timeEnv * weatherEnv;
     }
@@ -2058,7 +2066,7 @@ export class VietnamLifeEngine {
     _hemiGround.set('#6d5e4e').lerp(_hemiGndNight, nightFactor);
     this.hemiLight.color.copy(_hemiSky);
     this.hemiLight.groundColor.copy(_hemiGround);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.36, 0.88, daylight) * THREE.MathUtils.lerp(1.0, 0.85, overcast);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.72, 0.88, daylight) * THREE.MathUtils.lerp(1.0, 0.85, overcast);
 
     return nightFactor;
   }

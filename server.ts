@@ -1544,7 +1544,7 @@ async function startServer() {
     const okStatus = probe.persistentStorageStatus !== 'error';
     res.json({
       ok: true,
-      version: '0.4.9-real-asset-pack',
+      version: '0.5.0-real-light-and-pbr',
       nodeEnv: process.env.NODE_ENV || 'development',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,

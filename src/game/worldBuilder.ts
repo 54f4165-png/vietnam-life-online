@@ -137,6 +137,14 @@ export function buildVietnameseNeighborhood(
   const nightEmissiveMaterials: BuiltWorld['nightEmissiveMaterials'] = [];
   const nightPointLights: BuiltWorld['nightPointLights'] = [];
   const fountainDrops: THREE.Mesh[] = [];
+  const streetLampSites: Array<{ position: THREE.Vector3; target: THREE.Vector3; distanceSq: number }> = [];
+  const streetLightPool: THREE.SpotLight[] = [];
+  let lampRefresh = -1;
+  const headlightBeam = new THREE.SpotLight('#ffeed1', 0, 28, Math.PI * 0.19, 0.6, 2);
+  scene.add(headlightBeam, headlightBeam.target);
+  const headWorld = new THREE.Vector3();
+  const beamTargetWorld = new THREE.Vector3();
+  const headLocal = new THREE.Vector3();
   const flags: THREE.Mesh[] = [];
   const swayingCanopies: Array<{ obj: THREE.Object3D; phase: number; amp: number }> = [];
   const puddleMats: THREE.MeshPhysicalMaterial[] = [];
@@ -251,7 +259,7 @@ export function buildVietnameseNeighborhood(
     map: textures.pbr.asphalt.map,
     roughness: 0.92,
     metalness: 0.04,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(1.0, 1.0),
     aoMapIntensity: 0.72,
     envMapIntensity: 0.85,
   });
@@ -279,7 +287,7 @@ export function buildVietnameseNeighborhood(
     color: '#c8ced4',
     roughness: 0.9,
     metalness: 0.04,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(1.0, 1.0),
   });
   const metalPbrMat = new THREE.MeshStandardMaterial({
     map: textures.pbr.metal.map,
@@ -403,7 +411,7 @@ export function buildVietnameseNeighborhood(
   // East-West Roads: Phố Lê Lợi (z ∈ [-5,5]), Đường Trần Hưng Đạo (z ∈ [39,47])
   // 1:1 physical-meter UVs (tileMeters = 4.2) eliminate horizontal stretching completely
   const addEWRoad = (cz: number, width: number, y: number) => {
-    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(260, width), 260, width, 2.1);
+    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(260, width), 260, width, 2.2);
     const r = new THREE.Mesh(geo, asphaltMat);
     r.rotation.x = -Math.PI / 2;
     r.position.set(0, y, cz);
@@ -422,7 +430,7 @@ export function buildVietnameseNeighborhood(
 
   // North-South Roads: Nguyễn Huệ (x ∈ [-4.5,4.5]), Hai Bà Trưng (x ∈ [-47,-39]), Pasteur (x ∈ [39,47])
   const addNSRoad = (cx: number, width: number, y: number) => {
-    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(width, 260), width, 260, 2.1);
+    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(width, 260), width, 260, 2.2);
     const r = new THREE.Mesh(geo, asphaltMat);
     r.rotation.x = -Math.PI / 2;
     r.position.set(cx, y, 0);
@@ -610,12 +618,12 @@ export function buildVietnameseNeighborhood(
   const createPalmTree = (x: number, z: number, height = 5.4) => {
     const g = new THREE.Group();
     g.position.set(x, SIDEWALK_Y, z);
-    const segments = 6;
+    const segments = isSoftwareGl ? 6 : 10;
     const segH = height / segments;
     let curX = 0;
     for (let i = 0; i < segments; i++) {
-      const rBot = 0.20 - i * 0.016;
-      const rTop = 0.18 - i * 0.016;
+      const rBot = 0.20 - (i / segments) * 0.10;
+      const rTop = 0.18 - (i / segments) * 0.10;
       const seg = shadowOff(new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segH + 0.05, 8), trunkMat));
       seg.position.set(curX, i * segH + segH / 2, 0);
       seg.rotation.z = -0.055;
@@ -625,7 +633,7 @@ export function buildVietnameseNeighborhood(
     const crown = new THREE.Group();
     crown.position.set(curX, height, 0);
     g.add(crown);
-    const fronds = shadowOff(new THREE.Mesh(buildPalmCrownGeometry(x * 0.07 + z * 0.09, isSoftwareGl ? 9 : 12, isSoftwareGl ? 9 : 14), palmMat), true, true);
+    const fronds = shadowOff(new THREE.Mesh(buildPalmCrownGeometry(x * 0.07 + z * 0.09, isSoftwareGl ? 9 : 17, isSoftwareGl ? 9 : 20), palmMat), true, true);
     fronds.scale.setScalar(height / 5.4);
     crown.add(fronds);
     swayingCanopies.push({ obj: crown, phase: x * 0.5 + z * 0.3, amp: 0.045 });
@@ -1781,12 +1789,19 @@ export function buildVietnameseNeighborhood(
     head.position.set(px as number, SIDEWALK_Y + 6.0, (pz as number) + armDir * 1.38);
     scene.add(pole, arm, head);
     addBoxCollider(`lamp-${px}-${pz}`, px as number, pz as number, 0.34, 0.34, 6);
-    if (addLight) {
-      const pLight = new THREE.PointLight('#ffca72', 0, 22, 1.45);
-      pLight.position.set(px as number, SIDEWALK_Y + 5.7, (pz as number) + armDir * 1.35);
-      registerNightLight(pLight, 14, 0);
-    }
+    // All visible lamps are eligible; a small reusable pool lights nearby streets only.
+    streetLampSites.push({
+      position: head.position.clone().add(new THREE.Vector3(0, -0.16, 0)),
+      target: new THREE.Vector3(px as number, 0.05, (pz as number) + armDir * 4.7),
+      distanceSq: 0,
+    });
   });
+  for (let i = 0; i < (isSoftwareGl ? 3 : 5); i++) {
+    const light = new THREE.SpotLight('#ffdda9', 0, 26, Math.PI * 0.34, 0.64, 2);
+    light.castShadow = false;
+    scene.add(light, light.target);
+    streetLightPool.push(light);
+  }
 
   // Vietnamese Street Name Signs
   const p1 = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.46, 0.08), new THREE.MeshStandardMaterial({ map: textures.streetPlaque('PHỐ LÊ LỢI') }));
@@ -2305,11 +2320,8 @@ export function buildVietnameseNeighborhood(
         if (!car) return;
         const wheels = SEDAN_WHEELS.map(name => car.getObjectByName(name));
         if (wheels.some(w => !w)) return;
-        // Keep active emissive lamp meshes and existing gameplay bounds, controls and seat.
-        for (const child of fallbackChildren) {
-          const mat = child instanceof THREE.Mesh ? child.material : undefined;
-          child.visible = !!mat && !Array.isArray(mat) && (v.headlightMats.includes(mat) || v.taillightMats.includes(mat));
-        }
+        // The scanned-style model already has textured lamp housings; hide mismatched box overlays.
+        for (const child of fallbackChildren) child.visible = false;
         v.wheels = wheels as THREE.Object3D[];
         car.name = 'Silver sedan • separate rotating wheels';
         v.group.add(car);
@@ -2581,6 +2593,21 @@ export function buildVietnameseNeighborhood(
       entry.light.intensity = THREE.MathUtils.lerp(entry.dayIntensity, entry.nightIntensity, nightFactor);
     }
 
+    // Select the nearest lamp sites at a low frequency. The fixed pool does not
+    // change the shader light count, nor add costly shadow maps.
+    if (elapsed >= lampRefresh) {
+      lampRefresh = elapsed + 0.25;
+      for (const site of streetLampSites) site.distanceSq = (site.position.x - playerX) ** 2 + (site.position.z - playerZ) ** 2;
+      streetLampSites.sort((a, b) => a.distanceSq - b.distanceSq);
+      for (let i = 0; i < streetLightPool.length; i++) {
+        const light = streetLightPool[i], site = streetLampSites[i];
+        light.position.copy(site.position);
+        light.target.position.copy(site.target);
+        light.target.updateMatrixWorld();
+      }
+    }
+    for (const light of streetLightPool) light.intensity = 260 * nightFactor;
+
     // The same phase function controls lamps and ambient vehicles.
     trafficLightBulbs.forEach((tl) => {
       const signal = trafficSignalAt(elapsed, tl.axis === 'ns' ? 'z' : 'x');
@@ -2595,6 +2622,27 @@ export function buildVietnameseNeighborhood(
       v.headlightMats.forEach((m) => (m.emissiveIntensity = hInt));
       v.taillightMats.forEach((m) => (m.emissiveIntensity = THREE.MathUtils.lerp(0.25, 2.0, nightFactor)));
     }
+
+    // Reuse one real headlight beam for the local vehicle or nearest moving traffic.
+    // Do not add a light to every passing car.
+    let beamVehicle: DrivableVehicle | undefined;
+    let nearest = 25 * 25;
+    for (const v of vehicles) {
+      if (v.isPlayerDriven && v.type !== 'bicycle') { beamVehicle = v; break; }
+      if (!v.isTrafficNpc || v.type === 'bicycle') continue;
+      const d = (v.x - playerX) ** 2 + (v.z - playerZ) ** 2;
+      if (d < nearest) { nearest = d; beamVehicle = v; }
+    }
+    if (beamVehicle) {
+      const v = beamVehicle;
+      headLocal.set(0, v.type === 'car' ? 0.74 : 0.95, v.halfLength * 0.94);
+      headWorld.copy(headLocal).applyMatrix4(v.group.matrixWorld);
+      beamTargetWorld.set(0, 0.07, v.halfLength + 13).applyMatrix4(v.group.matrixWorld);
+      headlightBeam.position.copy(headWorld);
+      headlightBeam.target.position.copy(beamTargetWorld);
+      headlightBeam.target.updateMatrixWorld();
+      headlightBeam.intensity = nightFactor * (v.type === 'car' ? 185 : 95);
+    } else headlightBeam.intensity = 0;
 
     // 4. Fountain & fluttering flags
     for (const drop of fountainDrops) {

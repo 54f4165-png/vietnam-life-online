@@ -96,3 +96,9 @@ Tài nguyên mới đã tải từ trang nguồn công khai, kiểm tra chữ k�
 | 4 map Clean Asphalt (diff, nor, rough, ao), 2048² | [Poly Haven](https://polyhaven.com/a/clean_asphalt) — Dimitrios Savva | CC0 | Đường nhựa PBR, 2.1 mét/tile |
 
 Tệp và SHA-256: `public/assets/realistic-city/SOURCES.json`. Giữ mô hình dự phòng nhà và sedan, không đổi cửa hàng có thể vào, dữ liệu Mixamo, quyền quản trị hay máy chủ lưu trữ. Scooter là mesh tĩnh, chưa có rig bánh xe độc lập nên chỉ làm đạo cụ.
+
+## 7. V0.5.0 — Real Light & PBR
+
+- [Road Damaged Clean](https://polyhaven.com/a/road_damaged_clean) — Dimitrios Savva, CC0. Four real 2K PBR maps, recompressed JPEG for web delivery (diffuse sRGB, normal OpenGL, linear roughness & AO). Physical tile 2.2 m.
+- [Hansaplatz](https://polyhaven.com/a/hansaplatz) — Greg Zaal, CC0. 1K night HDRI, used only for environmental lighting and reflections, not as Vietnamese map geometry.
+- Source URLs, byte lengths and SHA-256 are recorded in `public/assets/realistic-v050/SOURCES.json`. Prior assets retained.
