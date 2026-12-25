@@ -40,12 +40,23 @@ export function detailTownhouse(b: CityDetailBatch, p: FacadePalette, pavement: 
   b.box(p.railing, 7.45, pavement + .21, 18, .12, .42, 11);
   b.box(green, 14, pavement + 2.65, 12.04, 3.4, .12, 1.14);
   b.box(cream, 14, slab + 1.65, 18.65, 11.9, 3.3, 8.9);
-  for (const face of [1,2,3] as const)
+  for (const face of [1,3] as const)
     addUrbanFacade(b,p,{ x:14,z:18.65,base:slab,width:11.9,depth:8.9,floorHeight:3.3,floors:1,face,seed:9 });
+  // Keep the center free of the generic facade's window sill and mullion.
+  b.box(p.trim,14,slab+.1,14.1,11.78,.2,.2);
+  b.box(green,14,slab+2.77,13.99,2.82,.16,.38);
   // A pair of glazed doors opens onto a shaded continuous balcony.
   b.box(green,14,slab+1.32,14.12,2.64,2.64,.15);
   for (const sign of [-1,1]) {
+    const bay = 14 + sign * 3.77;
+    b.box(p.recess,bay,slab+1.77,14.16,2.19,2.03,.13);
+    b.box(sign === 1 ? p.lit : p.glass,bay,slab+1.77,14.06,2.02,1.88,.08);
+    b.box(p.trim,bay,slab+.71,14,2.38,.12,.38);
+    for (const dx of [-.34,.34]) b.box(p.railing,bay+dx,slab+1.77,13.995,.045,1.9,.055);
+    b.box(p.railing,bay,slab+2.28,13.995,2.04,.052,.055);
     b.box(p.glass,14+sign*.61,slab+1.36,14.01,1.07,2.35,.08);
+    b.box(p.trim,14+sign*.13,slab+1.15,13.94,.036,.39,.055);
+    b.box(green,14+sign*.61,slab+2.02,13.95,1.09,.059,.06);
     b.box(cream,14+sign*5.84,slab+1.65,12.79,.24,3.3,.24);
     b.box(p.railing,14+sign*5.83,slab+.96,13.51,.06,.07,1.45);
     b.box(cream,14+sign*3.6,slab+.24,13.14,1.68,.43,.48);
