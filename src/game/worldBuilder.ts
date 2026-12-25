@@ -7,7 +7,9 @@ import type {
 } from './types';
 import type { TextureLibrary } from './textures';
 import { createCharacterRig, type CharacterRig } from './character';
-import { createVehicleMesh, type DrivableVehicle } from './vehicles';
+import { detailTownhouse, mountStreetProps } from './streetLife';
+import { CART, COUNTER } from './streetLocations';
+import { attachIndicators, updateIndicators, createVehicleMesh, type DrivableVehicle } from './vehicles';
 import { gameAssetLoader } from './assetLoader';
 import { assetManager } from './assetManager';
 import { REAL_CITY_MODELS, SEDAN_WHEELS, fitCityModel } from './realCityAssets';
@@ -2051,6 +2053,22 @@ export function buildVietnameseNeighborhood(
   heroPlaza.receiveShadow = true;
   scene.add(heroPlaza);
 
+  detailTownhouse(cityDetails, cityFacade, SIDEWALK_Y);
+  void mountStreetProps(scene, textures, SIDEWALK_Y, isSoftwareGl, url => assetManager.loadModel(url));
+  addBoxCollider('hutieu-cart', CART.x, CART.z, CART.width, CART.depth, 2.36);
+  for (const x of [8.86, 19.76]) addBoxCollider('pot-' + x, x, 11.74, .52, .52, 1.2);
+  const diTu = createCharacterRig(
+    { displayName: 'Dì Tư', gender: 'female', hairStyle: 'bun', faceTone: 1, shirtColor: '#197367', pantsColor: '#252438', shoeColor: '#473828', hairColor: '#231913', skinColor: '#daaa86' },
+    textures.contactShadow, false, { isNpc: true }
+  );
+  diTu.root.position.set(CART.x - 1.36, SIDEWALK_Y, CART.z + .12);
+  diTu.root.rotation.y = Math.PI * .8;
+  scene.add(diTu.root);
+  shopkeepers.push(diTu);
+  interactions.push({ id: 'shop-hutieu', kind: 'shop', shopId: 'hutieu', label: 'Hủ Tiếu Gõ Dì Tư',
+    actionLabel: 'Gọi món', keyHint: 'E', ...COUNTER, y: SIDEWALK_Y + 1.3, radius: 2.25 });
+  minimapBuildings.push({ id: 'hutieu', label: 'Hủ tiếu', x: CART.x, z: CART.z, w: CART.width, d: CART.depth, color: '#b54026', kind: 'kiosk' });
+
   // Additional Hero 50m Vietnamese Streetfront Kiosks (preserving all existing shop colliders/IDs)
   const buildHeroKiosk = (opts: {
     id: string;
@@ -2156,6 +2174,14 @@ export function buildVietnameseNeighborhood(
   placeGltfProp('folding_wooden_stool', -17.4, -7.6, 0.46, 0.25);
   placeGltfProp('folding_wooden_stool', -18.2, -7.6, 0.46, -0.5);
   placeGltfProp('folding_wooden_stool', 17.5, -7.6, 0.46, 0.9);
+  // Low pavement table between two folding stools, clear of the passing crowd.
+  cityDetails.box(cityFacade.trim,20.4,.722,9.38,.74,.055,.64);
+  for (const x of [20.1,20.7]) for (const z of [9.14,9.62])
+    cityDetails.box(cityFacade.railing,x,.436,z,.047,.52,.047);
+  addBoxCollider('hutieu-table',20.4,9.38,.85,1.83,.77);
+  placeGltfProp('folding_wooden_stool', 20.35, 8.72, .44, -.24);
+  placeGltfProp('folding_wooden_stool', 20.42, 10.05, .44, .36);
+  placeGltfProp('plastic_crate_01', 17.4, 10.31, .32, .17);
   // Lush real potted plants & wooden planter boxes flanking entrances
   placeGltfProp('potted_plant_02', -9.2, -7.4, 1.15, 0.2);
   placeGltfProp('potted_plant_02', 9.2, -7.4, 1.15, 1.1);
@@ -2346,9 +2372,10 @@ export function buildVietnameseNeighborhood(
       trafficDir: opts.trafficDir,
     };
     vehicles.push(v);
+    if (!v.isTrafficNpc) attachIndicators(v);
     if (v.isTrafficNpc) trafficCruise.set(v.id, v.speed);
     if (v.type === 'car') {
-      const fallbackChildren = Array.from(built.group.children);
+      const fallbackChildren = built.group.children.filter(child => child.name !== 'turn-indicators');
       void assetManager.loadModel(REAL_CITY_MODELS.sedan).then(bundle => {
         if (!bundle || !v.group.parent) return;
         const car = fitCityModel(bundle.root, v.halfWidth * 2, 1.56, v.halfLength * 2, !isSoftwareGl);
@@ -2421,6 +2448,16 @@ export function buildVietnameseNeighborhood(
       ],
     },
     {
+      id: 'npc-bao', name: 'Bảo', role: 'Khách ăn khuya', gender: 'male',
+      hairStyle: 'short', shirt: '#bd6438', pants: '#364457',
+      waypoints: [{ x: 19.95, z: 7.86 }, { x: 25.8, z: 7.86 }],
+      speed: 1.05,
+      lines: [
+        'Dì Tư bán hủ tiếu ngay trước nhà số 18. Mình hay gọi tô khô với ly trà tắc.',
+        'Đứng trước xe đẩy rồi nhấn E để gọi món nhé!',
+      ],
+    },
+    {
       id: 'npc-minh-thu',
       name: 'Minh Thư',
       role: 'Khách quen Chợ Bến Mới',
@@ -2456,7 +2493,7 @@ export function buildVietnameseNeighborhood(
       gender: def.gender,
       waypoints: def.waypoints.map((w, i) => ({
         ...w,
-        activity: i === 0 ? (def.id === 'npc-minh-thu' ? 'shop' : 'talk') : (def.id === 'npc-hoang-nam' ? 'phone' : 'idle'),
+        activity: i === 0 ? (def.id === 'npc-minh-thu' || def.id === 'npc-bao' ? 'shop' : 'talk') : (def.id === 'npc-hoang-nam' ? 'phone' : 'idle'),
       })),
       targetIdx: 1,
       speed: def.speed,
@@ -2655,6 +2692,7 @@ export function buildVietnameseNeighborhood(
 
     // 3. Vehicle night headlights
     for (const v of vehicles) {
+      updateIndicators(v, elapsed);
       const hInt = v.isPlayerDriven || v.isTrafficNpc ? THREE.MathUtils.lerp(0.3, 2.8, nightFactor) : THREE.MathUtils.lerp(0.12, 1.1, nightFactor);
       v.headlightMats.forEach((m) => (m.emissiveIntensity = hInt));
       v.taillightMats.forEach((m) => (m.emissiveIntensity = THREE.MathUtils.lerp(0.25, 2.0, nightFactor)));

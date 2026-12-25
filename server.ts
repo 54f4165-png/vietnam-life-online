@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
 import { Server, type Socket } from 'socket.io';
+import { COUNTER } from './src/game/streetLocations.ts';
 
 dotenv.config();
 
@@ -504,7 +505,7 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      version: '0.3.0',
+      version: '0.5.1',
       roomsActive: rooms.size,
       totalOnline: socketToPlayer.size,
       serverTimeMs: Date.now(),
@@ -1544,7 +1545,7 @@ async function startServer() {
     const okStatus = probe.persistentStorageStatus !== 'error';
     res.json({
       ok: true,
-      version: '0.5.0.1-neutral-asphalt-night-balance',
+      version: '0.5.1-realistic-vietnamese-street',
       nodeEnv: process.env.NODE_ENV || 'development',
       uploadMode: 'chunked-binary',
       maxFileBytes: MAX_MIXAMO_BYTES,
@@ -2987,6 +2988,7 @@ async function startServer() {
     // Authorized teleport (preset district points)
     const ALLOWED_TELEPORT_RADIUS = 3.0;
     const TELEPORT_ANCHORS = [
+      COUNTER,
       { x: 0, z: 7.4 },
       { x: -14, z: -6.2 },
       { x: 14, z: -6.2 },
@@ -3566,7 +3568,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`[VIETNAM LIFE ONLINE V0.3] Server listening on http://0.0.0.0:${PORT}`);
+    console.log(`[VIETNAM LIFE ONLINE V0.5.1] Server listening on http://0.0.0.0:${PORT}`);
   });
 
   const shutdown = () => {

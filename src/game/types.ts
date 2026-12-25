@@ -1,4 +1,4 @@
-export type ShopId = 'vietmart' | 'cafe' | 'banhmi' | 'fashion' | 'phone' | 'market';
+export type ShopId = 'vietmart' | 'cafe' | 'banhmi' | 'hutieu' | 'fashion' | 'phone' | 'market';
 
 export type ItemCategory = 'drink' | 'food' | 'gear' | 'outfit';
 

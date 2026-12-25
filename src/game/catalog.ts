@@ -1,3 +1,4 @@
+import { COUNTER } from './streetLocations';
 import type { HousePlotInfo, ShopDefinition, ShopId, ShopItem } from './types';
 
 export const SHOPS: Record<ShopId, ShopDefinition> = {
@@ -30,6 +31,12 @@ export const SHOPS: Record<ShopId, ShopDefinition> = {
     spawnX: -8.6,
     spawnZ: 10.6,
     greeting: 'Bánh mì nóng giòn mới ra lò đây, bạn lấy mấy ổ nào?',
+  },
+  hutieu: {
+    id: 'hutieu', name: 'Hủ Tiếu Gõ Dì Tư', shortName: 'Hủ tiếu',
+    subtitle: 'Góc phố Lê Lợi · Trước Nhà số 18', accentColor: '#b54026',
+    spawnX: COUNTER.x, spawnZ: COUNTER.z,
+    greeting: 'Dì trụng hủ tiếu cho con nhé! Ăn khô hay nước đây?',
   },
   fashion: {
     id: 'fashion',
@@ -246,6 +253,19 @@ export const SHOP_ITEMS: ShopItem[] = [
     iconKey: 'milk',
   },
 
+  {
+    id: 'hu-tieu-go', name: 'Hủ tiếu gõ', description: 'Nước dùng nóng, thịt xá xíu, hẹ và hành phi.',
+    price: 25000, category: 'food', shopId: 'hutieu', energyRestore: 46, color: '#cd742e', iconKey: 'soup',
+  },
+  {
+    id: 'hu-tieu-kho', name: 'Hủ tiếu khô', description: 'Trộn xốt tỏi, ăn kèm chén nước lèo.',
+    price: 30000, category: 'food', shopId: 'hutieu', energyRestore: 54, color: '#bd512a', iconKey: 'soup',
+  },
+  {
+    id: 'tra-tac-di-tu', name: 'Trà tắc đá', description: 'Trà thơm, tắc tươi và đá viên.',
+    price: 12000, category: 'drink', shopId: 'hutieu', energyRestore: 22, color: '#93ae34', iconKey: 'cup',
+  },
+
   // Thời Trang Phố Mới (buy & wear!)
   {
     id: 'ao-saigon-casual',
@@ -437,6 +457,7 @@ export const QUICK_TELEPORTS = [
   { id: 'banhmi', label: 'Xe Bánh Mì Cô Ba', x: -8.8, z: 10.6, yaw: Math.PI / 2 },
   { id: 'park', label: 'Công Viên & Hồ Nước', x: -16, z: 20, yaw: -Math.PI / 2 },
   { id: 'market', label: 'Chợ Bến Mới', x: -22, z: 48.2, yaw: 0 },
+  { id: 'hutieu', label: SHOPS.hutieu.name, ...COUNTER, yaw: 0 },
   { id: 'home', label: 'Nhà riêng Số 18', x: 14, z: 10.2, yaw: 0 },
   { id: 'apartment', label: 'Chung Cư Hoa Sen', x: 24, z: 48.2, yaw: 0 },
 ] as const;

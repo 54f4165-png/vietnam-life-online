@@ -9,6 +9,7 @@ export interface DrivableVehicle {
   wheels: THREE.Object3D[];
   headlightMats: THREE.MeshStandardMaterial[];
   taillightMats: THREE.MeshStandardMaterial[];
+  indicators?: { left: THREE.MeshStandardMaterial; right: THREE.MeshStandardMaterial; yaw: number; side: number; since: number; until: number };
   headlightBeam?: THREE.SpotLight;
   x: number;
   y: number;
@@ -171,12 +172,6 @@ export function createVehicleMesh(
     emissiveIntensity: 0.35,
     roughness: 0.2,
   });
-  const blinkerMat = new THREE.MeshStandardMaterial({
-    color: '#f59e0b',
-    emissive: '#d97706',
-    emissiveIntensity: 0.12,
-    roughness: 0.22,
-  });
   headlightMats.push(headMat);
   taillightMats.push(tailMat);
 
@@ -291,11 +286,6 @@ export function createVehicleMesh(
     headLamp.position.set(0, 1.08, 0.51);
     const tailLamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.075, 0.05), tailMat);
     tailLamp.position.set(0, 0.78, -0.78);
-    [-0.14, 0.14].forEach((bx) => {
-      const fl = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.04), blinkerMat);
-      fl.position.set(bx, 0.88, 0.50);
-      group.add(fl);
-    });
     group.add(headLamp, tailLamp);
 
     // Exhaust muffler + chrome heat shield
@@ -552,4 +542,42 @@ export function createVehicleMesh(
     halfWidth: 1.04,
     halfLength: 2.30,
   };
+}
+
+// Use the replicated heading so other players see a turn without more socket traffic.
+export function attachIndicators(v: DrivableVehicle) {
+  if (v.type === 'bicycle' || v.indicators) return;
+  const lamps = new THREE.Group();
+  lamps.name = 'turn-indicators';
+  const car = v.type === 'car';
+  const geometry = new THREE.BoxGeometry(car ? .14 : .068, car ? .055 : .041, .052);
+  const side = (sign: number) => {
+    const material = new THREE.MeshStandardMaterial({color: '#af671b', emissive: '#ff9009', emissiveIntensity: .08, roughness: .25});
+    const front = new THREE.Mesh(geometry, material);
+    const rear = new THREE.Mesh(geometry, material);
+    front.position.set(sign * (car ? .66 : .14), car ? .72 : .88, car ? 2.24 : .51);
+    rear.position.set(sign * (car ? .69 : .17), .78, car ? -2.24 : -.785);
+    lamps.add(front,rear);
+    return material;
+  };
+  v.indicators = { left:side(1), right:side(-1), yaw:v.yaw, side:0, since:0, until:0 };
+  v.group.add(lamps);
+}
+
+export function updateIndicators(v: DrivableVehicle, elapsed: number) {
+  const lights = v.indicators;
+  if (!lights) return;
+  const difference = v.yaw - lights.yaw;
+  const delta = Math.atan2(Math.sin(difference), Math.cos(difference));
+  lights.yaw = v.yaw;
+  if (!v.isPlayerDriven) lights.side = 0;
+  else if (Math.abs(delta) > .001 && Math.abs(delta) < .8 && Math.abs(v.speed) > .25) {
+    const side = Math.sign(delta * v.speed);
+    if (lights.side !== side || elapsed >= lights.until) lights.since = elapsed;
+    lights.side = side;
+    lights.until = elapsed + .85;
+  }
+  const on = elapsed < lights.until && (elapsed - lights.since) % .64 < .33;
+  lights.left.emissiveIntensity = on && lights.side === 1 ? 3.2 : .08;
+  lights.right.emissiveIntensity = on && lights.side === -1 ? 3.2 : .08;
 }
