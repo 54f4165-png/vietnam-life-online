@@ -23,6 +23,7 @@ export interface TextureLibrary {
   vnFlag: THREE.Texture;
   pbr: {
     asphalt: PbrMapSet;
+    asphaltCracked: PbrMapSet;
     sidewalk: PbrMapSet;
     brickPavement: PbrMapSet;
     plaster: PbrMapSet;
@@ -498,7 +499,9 @@ export function createTextureLibrary(maxAnisotropy: number): TextureLibrary {
 
   // Load real 1K CC0 Poly Haven PBR texture sets (1:1 world-meter UV tiling for roads/slabs/plazas)
   const pbr = {
-    asphalt: loadPbrSet('asphalt', 1, 1, asphaltFallback, true, '/assets/realistic-v050', '/assets/realistic-city'),
+    // Clean Asphalt has a neutral grey albedo; use the brown photographed material only as a retained optional asset.
+    asphalt: loadPbrSet('asphalt', 1, 1, asphaltFallback, true, '/assets/realistic-city'),
+    asphaltCracked: loadPbrSet('asphalt', 1, 1, asphaltFallback, true),
     sidewalk: loadPbrSet('sidewalk', 1, 1, sidewalkFallback, true),
     brickPavement: loadPbrSet('roads/brick_pavement', 1, 1, parkPathFallback, true),
     plaster: loadPbrSet('plaster', 2, 2, plasterFallback, true),

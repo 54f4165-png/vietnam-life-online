@@ -257,11 +257,26 @@ export function buildVietnameseNeighborhood(
   // --- Shared PBR Materials (auto-upgraded with Poly Haven 1K CC0 maps) ---
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: textures.pbr.asphalt.map,
+    color: '#dbe0e5',
     roughness: 0.92,
-    metalness: 0.04,
+    metalness: 0.01,
     normalScale: new THREE.Vector2(1.0, 1.0),
     aoMapIntensity: 0.72,
     envMapIntensity: 0.85,
+  });
+  // Local repaired/worn sections use the original photographed cracked asphalt,
+  // not the brown dusty diffuse. The tint brings both road sets to a similar albedo.
+  const crackedAsphaltMat = new THREE.MeshStandardMaterial({
+    map: textures.pbr.asphaltCracked.map,
+    color: '#afb4b9',
+    roughness: 0.92,
+    metalness: 0.01,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    aoMapIntensity: 0.7,
+    envMapIntensity: 0.7,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const sidewalkMat = new THREE.MeshStandardMaterial({
     map: textures.pbr.sidewalk.map,
@@ -328,6 +343,7 @@ export function buildVietnameseNeighborhood(
       mat.needsUpdate = true;
     };
     bind(asphaltMat, textures.pbr.asphalt);
+    bind(crackedAsphaltMat, textures.pbr.asphaltCracked);
     bind(sidewalkMat, textures.pbr.sidewalk);
     bind(corrugatedMat, textures.pbr.corrugated);
     bind(roofTileMat, textures.pbr.rooftiles);
@@ -351,8 +367,8 @@ export function buildVietnameseNeighborhood(
     polygonOffsetUnits: -1,
   });
   const whitePaintMat = new THREE.MeshStandardMaterial({
-    color: '#eef2f6',
-    roughness: 0.7,
+    color: '#d9dcdf',
+    roughness: 0.78,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -411,7 +427,7 @@ export function buildVietnameseNeighborhood(
   // East-West Roads: Phố Lê Lợi (z ∈ [-5,5]), Đường Trần Hưng Đạo (z ∈ [39,47])
   // 1:1 physical-meter UVs (tileMeters = 4.2) eliminate horizontal stretching completely
   const addEWRoad = (cz: number, width: number, y: number) => {
-    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(260, width), 260, width, 2.2);
+    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(260, width), 260, width, 2.1);
     const r = new THREE.Mesh(geo, asphaltMat);
     r.rotation.x = -Math.PI / 2;
     r.position.set(0, y, cz);
@@ -430,7 +446,7 @@ export function buildVietnameseNeighborhood(
 
   // North-South Roads: Nguyễn Huệ (x ∈ [-4.5,4.5]), Hai Bà Trưng (x ∈ [-47,-39]), Pasteur (x ∈ [39,47])
   const addNSRoad = (cx: number, width: number, y: number) => {
-    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(width, 260), width, 260, 2.2);
+    const geo = applyPlanarWorldUV(new THREE.PlaneGeometry(width, 260), width, 260, 2.1);
     const r = new THREE.Mesh(geo, asphaltMat);
     r.rotation.x = -Math.PI / 2;
     r.position.set(cx, y, 0);
@@ -447,6 +463,25 @@ export function buildVietnameseNeighborhood(
   addNSRoad(0, 9, 0.008);
   addNSRoad(-43, 8, 0.009);
   addNSRoad(43, 8, 0.009);
+
+  // Photographed wear only in selected road repairs; never cover lane paint or zebra markings.
+  // No collision changes: each repair is a flat visual surface inside a traffic lane.
+  for (const [x, z, w, d, y] of [
+    [-11.7, -2.6, 5.2, 2.7, 0.006],
+    [15.8, 2.5, 4.8, 2.8, 0.006],
+    [-28.2, 2.4, 3.9, 2.5, 0.006],
+    [29.1, -2.6, 5.2, 2.3, 0.006],
+    [-2.3, -15.8, 2.7, 5.0, 0.014],
+    [2.3, 15.2, 2.7, 5.3, 0.014],
+    [-2.2, 30.8, 2.8, 4.8, 0.014],
+    [18.4, 45.0, 4.8, 2.5, 0.008],
+  ]) {
+    const patch = new THREE.Mesh(applyPlanarWorldUV(new THREE.PlaneGeometry(w, d), w, d, 4.2), crackedAsphaltMat);
+    patch.rotation.x = -Math.PI / 2;
+    patch.position.set(x, y, z);
+    patch.receiveShadow = true;
+    scene.add(patch);
+  }
 
   // Zebra Crosswalks at main intersections
   const addCrosswalks = (ix: number, iz: number, halfX: number, halfZ: number) => {
@@ -1774,7 +1809,7 @@ export function buildVietnameseNeighborhood(
   // =========================================================================
   // 11. STREETLIGHTS, STREET PLAQUES, TREES & HORIZON SKYLINE
   // =========================================================================
-  const lampHeadMat = registerNightEmissive(new THREE.MeshStandardMaterial({ color: '#fff5d6', emissive: '#ffcf7a', emissiveIntensity: 0.12 }), 2.8, 0.05);
+  const lampHeadMat = registerNightEmissive(new THREE.MeshStandardMaterial({ color: '#fff5e8', emissive: '#ffe0b8', emissiveIntensity: 0.12 }), 1.6, 0.05);
   [
     [-6.2, -5.8, true], [6.2, -5.8, true], [-6.2, 5.8, true], [6.2, 5.8, false],
     [-22, -5.8, false], [22, -5.8, false], [-22, 5.8, false], [22, 5.8, false],
@@ -1797,7 +1832,7 @@ export function buildVietnameseNeighborhood(
     });
   });
   for (let i = 0; i < (isSoftwareGl ? 3 : 5); i++) {
-    const light = new THREE.SpotLight('#ffdda9', 0, 26, Math.PI * 0.34, 0.64, 2);
+    const light = new THREE.SpotLight('#fff0da', 0, 23, Math.PI * 0.28, 0.72, 2);
     light.castShadow = false;
     scene.add(light, light.target);
     streetLightPool.push(light);
@@ -2561,7 +2596,9 @@ export function buildVietnameseNeighborhood(
   const setWeatherWetness = (wetness: number) => {
     const w = THREE.MathUtils.clamp(wetness, 0, 1);
     asphaltMat.roughness = THREE.MathUtils.lerp(0.90, 0.16, w);
-    asphaltMat.envMapIntensity = THREE.MathUtils.lerp(0.85, 1.9, w);
+    asphaltMat.envMapIntensity = THREE.MathUtils.lerp(0.7, 1.45, w);
+    crackedAsphaltMat.roughness = asphaltMat.roughness;
+    crackedAsphaltMat.envMapIntensity = asphaltMat.envMapIntensity;
     sidewalkMat.roughness = THREE.MathUtils.lerp(0.88, 0.28, w);
     sidewalkMat.envMapIntensity = THREE.MathUtils.lerp(0.75, 1.45, w);
     puddleMats.forEach((pm) => {
@@ -2606,7 +2643,7 @@ export function buildVietnameseNeighborhood(
         light.target.updateMatrixWorld();
       }
     }
-    for (const light of streetLightPool) light.intensity = 260 * nightFactor;
+    for (const light of streetLightPool) light.intensity = 118 * nightFactor;
 
     // The same phase function controls lamps and ambient vehicles.
     trafficLightBulbs.forEach((tl) => {
@@ -2641,7 +2678,7 @@ export function buildVietnameseNeighborhood(
       headlightBeam.position.copy(headWorld);
       headlightBeam.target.position.copy(beamTargetWorld);
       headlightBeam.target.updateMatrixWorld();
-      headlightBeam.intensity = nightFactor * (v.type === 'car' ? 185 : 95);
+      headlightBeam.intensity = nightFactor * (v.type === 'car' ? 135 : 75);
     } else headlightBeam.intensity = 0;
 
     // 4. Fountain & fluttering flags

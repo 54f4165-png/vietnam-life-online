@@ -102,3 +102,7 @@ Tệp và SHA-256: `public/assets/realistic-city/SOURCES.json`. Giữ mô hình 
 - [Road Damaged Clean](https://polyhaven.com/a/road_damaged_clean) — Dimitrios Savva, CC0. Four real 2K PBR maps, recompressed JPEG for web delivery (diffuse sRGB, normal OpenGL, linear roughness & AO). Physical tile 2.2 m.
 - [Hansaplatz](https://polyhaven.com/a/hansaplatz) — Greg Zaal, CC0. 1K night HDRI, used only for environmental lighting and reflections, not as Vietnamese map geometry.
 - Source URLs, byte lengths and SHA-256 are recorded in `public/assets/realistic-v050/SOURCES.json`. Prior assets retained.
+
+### V0.5.0.1 — Night balance & neutral asphalt
+
+Based on the player's comparison screenshot, the brown Road Damaged Clean is retained but no longer used as the main asphalt. The main road restores the grey photographic **Clean Asphalt 2K** (2.1 m/tile); selected worn road repairs use the existing **asphalt_02** (1024 px, 4.2 m/tile) maps by Rob Tuytel. Night HDRI Hansaplatz remains active with lower night exposure/environment intensity and more neutral streetlights. All asset files and original hashes remain unchanged.

@@ -25,7 +25,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
         <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0e151d] p-6 text-center text-slate-100">
           <div className="max-w-md rounded-2xl border border-white/15 bg-[#141e29] p-6 shadow-2xl">
             <p className="text-xs font-semibold tracking-wider text-[#e5a93c] uppercase">
-              VIETNAM LIFE ONLINE V0.5.0
+              VIETNAM LIFE ONLINE V0.5.0.1
             </p>
             <h1 className="mt-2 text-lg font-bold text-white">Đã xảy ra gián đoạn khi hiển thị</h1>
             <p className="mt-2 text-xs leading-relaxed text-slate-300">{this.state.message}</p>

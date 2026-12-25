@@ -64,7 +64,7 @@ const ColorGradingShader = {
       vec3 col = texel.rgb;
 
       // Subtle contrast curve around mid-grey for GTA-style depth
-      col = (col - 0.5) * uContrast + 0.5;
+      col = (col - 0.18) * uContrast + 0.18;
       col = max(col, vec3(0.0));
 
       // Gentle saturation boost
@@ -78,10 +78,11 @@ const ColorGradingShader = {
 
       // Soft cinematic edge vignette
       vec2 centered = vUv - 0.5;
-      float vig = smoothstep(0.86, 0.28, length(centered));
+      float vig = 1.0 - smoothstep(0.28, 0.86, length(centered));
       col *= mix(1.0 - uVignette, 1.0, vig);
 
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), texel.a);
+      // Preserve HDR highlights; OutputPass applies the final exposure and tone map.
+      gl_FragColor = vec4(max(col, vec3(0.0)), texel.a);
     }
   `,
 };
@@ -189,8 +190,8 @@ const _fogColor = new THREE.Color();
 const _hemiSky = new THREE.Color();
 const _hemiGround = new THREE.Color();
 // Pre-allocated color & frustum helpers (zero per-frame GC allocations)
-const _skyTopNight = new THREE.Color('#0c1728');
-const _skyHorNight = new THREE.Color('#18263b');
+const _skyTopNight = new THREE.Color('#132036');
+const _skyHorNight = new THREE.Color('#26374b');
 const _sunsetHor = new THREE.Color('#ea965e');
 const _sunsetTop = new THREE.Color('#5a5482');
 const _overcastSkyDay = new THREE.Color('#6f7c8a');
@@ -201,9 +202,9 @@ const _overcastTmpA = new THREE.Color();
 const _overcastTmpB = new THREE.Color();
 const _sunSunset = new THREE.Color('#ffad66');
 const _sunOvercast = new THREE.Color('#cbd5e1');
-const _hemiSkyNight = new THREE.Color('#7896bc');
+const _hemiSkyNight = new THREE.Color('#8096b0');
 const _hemiSkyOvercast = new THREE.Color('#8e9baa');
-const _hemiGndNight = new THREE.Color('#55504a');
+const _hemiGndNight = new THREE.Color('#45484b');
 const _projScreenMatrix = new THREE.Matrix4();
 const _frustum = new THREE.Frustum();
 
@@ -326,6 +327,8 @@ function createSkyDome() {
         }
 
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -1976,10 +1979,12 @@ export class VietnamLifeEngine {
     const sunsetBand = Math.exp(-Math.pow((Math.abs(elev) - 0.08) / 0.22, 2)) * (elev > -0.22 ? 1 : 0);
     const nightFactor = 1 - daylight;
     // Keep shadow detail visible rather than crushing the street to black.
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.94, 1.12, nightFactor);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.94, 0.98, nightFactor);
     if (this.colorGradingPass) {
       this.colorGradingPass.uniforms.uContrast.value = THREE.MathUtils.lerp(1.02, 1.0, nightFactor);
       this.colorGradingPass.uniforms.uVignette.value = THREE.MathUtils.lerp(0.10, 0.04, nightFactor);
+      this.colorGradingPass.uniforms.uSaturation.value = THREE.MathUtils.lerp(1.09, 0.96, nightFactor);
+      this.colorGradingPass.uniforms.uWarmth.value = THREE.MathUtils.lerp(0.028, 0.0, nightFactor);
     }
 
     const targetOvercast =
@@ -1994,8 +1999,8 @@ export class VietnamLifeEngine {
       _skyTop.set('#477eae').lerp(_skyTopNight, nightFactor);
       _skyHorizon.set('#d6e2e9').lerp(_skyHorNight, nightFactor);
     } else {
-      _skyTop.set('#0b1322');
-      _skyHorizon.set('#162336');
+      _skyTop.set('#132036');
+      _skyHorizon.set('#26374b');
     }
     if (sunsetBand > 0.05) {
       _skyHorizon.lerp(_sunsetHor, sunsetBand * 0.72 * (1 - overcast * 0.65));
@@ -2034,7 +2039,7 @@ export class VietnamLifeEngine {
       this.activeHdriKey = 'fallback';
     }
     if ('environmentIntensity' in this.scene) {
-      const timeEnv = THREE.MathUtils.lerp(1.0, 0.75, nightFactor);
+      const timeEnv = THREE.MathUtils.lerp(1.0, 0.34, nightFactor);
       const weatherEnv = THREE.MathUtils.lerp(1.0, 0.74, overcast);
       this.scene.environmentIntensity = this.envIntensityBase * timeEnv * weatherEnv;
     }
@@ -2057,7 +2062,7 @@ export class VietnamLifeEngine {
     } else {
       _sunColor.set('#9ec2f0');
       this.sunLight.color.copy(_sunColor);
-      this.sunLight.intensity = 0.62 * THREE.MathUtils.lerp(1.0, 0.65, overcast);
+      this.sunLight.intensity = 0.29 * THREE.MathUtils.lerp(1.0, 0.65, overcast);
       this.sky.uniforms.uSunColor.value.set('#dbeafe');
     }
 
@@ -2066,7 +2071,7 @@ export class VietnamLifeEngine {
     _hemiGround.set('#6d5e4e').lerp(_hemiGndNight, nightFactor);
     this.hemiLight.color.copy(_hemiSky);
     this.hemiLight.groundColor.copy(_hemiGround);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.72, 0.88, daylight) * THREE.MathUtils.lerp(1.0, 0.85, overcast);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.50, 0.88, daylight) * THREE.MathUtils.lerp(1.0, 0.85, overcast);
 
     return nightFactor;
   }
